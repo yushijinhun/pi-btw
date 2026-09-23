@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { initTheme } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, RegisteredCommand } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import btwExtension, {
@@ -103,6 +104,11 @@ vi.mock("@earendil-works/pi-coding-agent", async () => {
       inMemory: sessionManagerInMemoryMock,
     },
   };
+});
+
+// FooterComponent renders through pi's global theme singleton, just like the interactive app.
+beforeAll(() => {
+  initTheme("dark", false);
 });
 
 type CustomEntry = { type: "custom"; customType: string; data?: unknown };
@@ -411,6 +417,19 @@ function createMockAgentSession(options: any) {
       },
       model: options.model,
       tools: (options.tools ?? []).map((name: string) => ({ name })),
+    },
+    // Minimal AgentSession surface used by the overlay's FooterComponent status line.
+    sessionManager: {
+      getEntries: () => [],
+      getEntryCount: () => 0,
+      getSessionId: () => "btw-test-session",
+      getLeafId: () => null,
+      getCwd: () => process.cwd(),
+      getSessionName: () => undefined,
+    },
+    getContextUsage: () => undefined,
+    modelRuntime: {
+      isUsingSubscription: () => false,
     },
     get model() {
       return options.model;

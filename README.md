@@ -186,6 +186,7 @@ pi install /absolute/path/to/pi-btw
 - with no args, shows the current effective BTW thinking level and whether it is inherited or overridden
 - with a value, sets a BTW-only thinking override for normal BTW chat
 - `clear` removes the override and returns BTW to inheriting the main thread thinking level
+- when BTW inherits `max` and runs on gpt-6-astra, it uses `xhigh`; an explicit `max` override still applies
 - changing `/btw:model` or `/btw:thinking` disposes the current BTW sub-session and applies the new settings on the next BTW prompt while preserving the hidden thread
 
 ## Behavior

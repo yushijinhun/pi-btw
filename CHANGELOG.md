@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Added
+- The BTW window shows a stats line from Pi's footer with the side session's
+  token usage, cost, context usage, and model.
+
+### Changed
+- When BTW inherits `max` thinking from the main thread and runs on
+  gpt-6-astra, it uses `xhigh`. An explicit `/btw:thinking max` still applies.
+
 ## [0.9.0] - 2026-12-03
 
 Supports Pi 0.85.1 through 1.x. Tested with Pi 0.85.1, 1.5.0, and 1.8.0.

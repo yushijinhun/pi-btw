@@ -3,6 +3,7 @@ import {
   copyToClipboard,
   createAgentSession,
   createExtensionRuntime,
+  FooterComponent,
   getAgentDir,
   getMarkdownTheme,
   ModelRuntime,
@@ -13,6 +14,7 @@ import {
   type ExtensionAPI,
   type ExtensionCommandContext,
   type ExtensionContext,
+  type ReadonlyFooterDataProvider,
   type ResourceLoader,
 } from "@earendil-works/pi-coding-agent";
 import {
@@ -1305,7 +1307,15 @@ function notify(ctx: ExtensionContext | ExtensionCommandContext, message: string
 }
 
 /** Fixed overlay rows outside the transcript viewport (must match render() structure). */
-const BTW_OVERLAY_CHROME_LINES = 9;
+const BTW_OVERLAY_CHROME_LINES = 10;
+/** Footer data for the side-thread status line; git branch and extension statuses stay empty by design. */
+const BTW_FOOTER_DATA: ReadonlyFooterDataProvider = {
+  getGitBranch: () => null,
+  getExtensionStatuses: () => new Map(),
+  // Report multiple providers so FooterComponent renders the "(provider)" prefix for the side model.
+  getAvailableProviderCount: () => 2,
+  onBranchChange: () => () => {},
+};
 /** Indent applied to transcript block bodies. */
 const BTW_BLOCK_INDENT = "    ";
 
@@ -1345,6 +1355,7 @@ export class BtwOverlayComponent extends Container implements Focusable {
   private readonly onDismissCallback: () => void;
   private readonly onUnfocusCallback: () => void;
   private readonly onToggleWidthCallback: () => void;
+  private readonly getFooterLine: (width: number) => string | null;
   private readonly tui: TUI;
   private readonly theme: ExtensionContext["ui"]["theme"];
   private readonly markdownTheme: MarkdownTheme;
@@ -1359,6 +1370,8 @@ export class BtwOverlayComponent extends Container implements Focusable {
   private summaryTextValue = "";
   private statusTextValue = "";
   private hintsTextValue = "";
+  private footerLineValue = "";
+  private footerRenderWidth = -1;
   private readonly keybindings: KeybindingsManager;
   private completionQuery = "";
   private completionDismissedFor: string | null = null;
@@ -1386,6 +1399,7 @@ export class BtwOverlayComponent extends Container implements Focusable {
     onDismiss: () => void,
     onUnfocus: () => void,
     onToggleWidth: () => void,
+    getFooterLine: (width: number) => string | null = () => null,
     getWorkspaceLabel: () => string = () => "local",
   ) {
     super();
@@ -1405,6 +1419,7 @@ export class BtwOverlayComponent extends Container implements Focusable {
     this.onDismissCallback = onDismiss;
     this.onUnfocusCallback = onUnfocus;
     this.onToggleWidthCallback = onToggleWidth;
+    this.getFooterLine = getFooterLine;
 
     this.modeText = new Text("", 1, 0);
     this.summaryText = new Text("", 1, 0);
@@ -1694,6 +1709,7 @@ export class BtwOverlayComponent extends Container implements Focusable {
     }
 
     lines.push(this.ruleLine(innerWidth));
+    lines.push(this.frameLine(this.getFooterLineText(innerWidth), innerWidth));
     lines.push(this.frameLine(this.theme.fg("warning", this.statusTextValue.trim()), innerWidth));
     for (const row of completionRows) lines.push(this.frameLine(row, innerWidth));
     lines.push(this.inputFrameLine(dialogWidth));
@@ -1729,7 +1745,16 @@ export class BtwOverlayComponent extends Container implements Focusable {
     );
   }
 
+  private getFooterLineText(innerWidth: number): string {
+    if (innerWidth !== this.footerRenderWidth) {
+      this.footerRenderWidth = innerWidth;
+      this.footerLineValue = (this.getFooterLine(innerWidth) ?? "").trimEnd();
+    }
+    return this.footerLineValue;
+  }
+
   refresh(): void {
+    this.footerRenderWidth = -1;
     this.modeTextValue = `${getOverlayTitle(this.getMode())} · ${this.getWorkspaceLabel()} · hidden thread preserved`;
     this.modeText.setText(this.modeTextValue);
     const entries = this.readTranscriptEntries();
@@ -1765,6 +1790,8 @@ export default function (pi: ExtensionAPI) {
   let overlayRuntime: OverlayRuntime | null = null;
   let lastUiContext: ExtensionContext | ExtensionCommandContext | null = null;
   let activeBtwSession: BtwSessionRuntime | null = null;
+  let btwFooterComponent: FooterComponent | null = null;
+  let btwFooterSession: AgentSession | null = null;
   let btwLifecycleGeneration = 0;
   let btwSubmissionQueue = Promise.resolve();
   // Idle getSystemPrompt() lacks sections extensions add per turn; reuse the prompt the main model last saw.
@@ -2080,7 +2107,12 @@ export default function (pi: ExtensionAPI) {
     notifyOnFallback = false,
   ): Promise<ResolvedBtwSettings> {
     const resolvedModel = await resolveBtwModel(ctx, notifyOnFallback);
-    const thinkingLevel = btwThinkingOverride ?? (pi.getThinkingLevel() as SessionThinkingLevel);
+    const inheritedThinkingLevel = pi.getThinkingLevel() as SessionThinkingLevel;
+    // gpt-6-astra caps side-thread thinking at xhigh even when the main thread inherits max.
+    const thinkingLevel =
+      !btwThinkingOverride && inheritedThinkingLevel === "max" && resolvedModel.model?.id === "gpt-6-astra"
+        ? "xhigh"
+        : (btwThinkingOverride ?? inheritedThinkingLevel);
 
     return {
       model: resolvedModel.model,
@@ -2307,6 +2339,24 @@ export default function (pi: ExtensionAPI) {
     return activeBtwSession;
   }
 
+  function getBtwFooterLine(width: number): string | null {
+    const session = activeBtwSession?.session;
+    if (!session) {
+      return null;
+    }
+    if (!btwFooterComponent) {
+      btwFooterComponent = new FooterComponent(session, BTW_FOOTER_DATA);
+      btwFooterSession = session;
+    } else if (btwFooterSession !== session) {
+      btwFooterComponent.setSession(session);
+      btwFooterSession = session;
+    }
+    // The child session auto-compacts when Pi's compaction setting is on; mark it like Pi's footer.
+    btwFooterComponent.setAutoCompactEnabled(session.autoCompactionEnabled);
+    // Line 0 is the cwd line; line 1 is the stats + model line (line 2 would be extension statuses).
+    return btwFooterComponent.render(width)[1] ?? null;
+  }
+
   async function ensureOverlay(ctx: ExtensionCommandContext | ExtensionContext): Promise<void> {
     if (!canRenderBtwOverlay(ctx)) {
       return;
@@ -2365,6 +2415,7 @@ export default function (pi: ExtensionAPI) {
             () => {
               void toggleOverlayWidth(ctx);
             },
+            (width) => getBtwFooterLine(width),
             () => activeBtwSession?.workspace?.label ?? "local",
           );
 
