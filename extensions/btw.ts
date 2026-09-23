@@ -2295,6 +2295,25 @@ export default function (pi: ExtensionAPI) {
     });
   }
 
+  /** Drop BTW-only overrides so the next side session inherits the main thread settings again. */
+  function clearBtwOverrides(persist: boolean): void {
+    if (btwModelOverride) {
+      btwModelOverride = null;
+      if (persist) {
+        const details: BtwModelOverrideDetails = { action: "clear", timestamp: Date.now() };
+        pi.appendEntry(BTW_MODEL_OVERRIDE_TYPE, details);
+      }
+    }
+
+    if (btwThinkingOverride) {
+      btwThinkingOverride = null;
+      if (persist) {
+        const details: BtwThinkingOverrideDetails = { action: "clear", timestamp: Date.now() };
+        pi.appendEntry(BTW_THINKING_OVERRIDE_TYPE, details);
+      }
+    }
+  }
+
   async function setBtwModelOverride(ctx: ExtensionCommandContext, nextModel: SessionModel | null): Promise<void> {
     btwModelOverride = nextModel;
     const details: BtwModelOverrideDetails = nextModel
@@ -2755,7 +2774,7 @@ export default function (pi: ExtensionAPI) {
         return true;
       }
 
-      await resetThread(ctx, true, "contextual");
+      await resetThread(ctx, true, "contextual", true);
       if (question) {
         await startBtw(ctx, question, save, "contextual");
       } else {
@@ -2768,7 +2787,7 @@ export default function (pi: ExtensionAPI) {
     }
 
     if (name === "btw:clear") {
-      await resetThread(ctx);
+      await resetThread(ctx, true, "contextual", true);
       dismissOverlay();
       notify(ctx, "Cleared BTW thread.", "info");
       return true;
@@ -3032,12 +3051,16 @@ export default function (pi: ExtensionAPI) {
     ctx: ExtensionContext | ExtensionCommandContext,
     persist = true,
     mode: BtwThreadMode = "contextual",
+    resetOverrides = false,
   ): Promise<void> {
     invalidateBtwLifecycle();
     await disposeBtwSession();
     pendingThread = [];
     pendingMode = mode;
     transcriptState = createEmptyTranscriptState();
+    if (resetOverrides) {
+      clearBtwOverrides(persist);
+    }
     setOverlayDraft("");
     setOverlayStatus(null, ctx);
     if (persist) {

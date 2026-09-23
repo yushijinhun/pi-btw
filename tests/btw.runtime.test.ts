@@ -1680,6 +1680,35 @@ describe("btw runtime behavior", () => {
     expect(overlay.render(120).at(-2)).toContain("fast-model");
   });
 
+  it("/btw:new and /btw:clear drop BTW overrides so the next thread inherits the main settings", async () => {
+    const harness = createHarness();
+    harness.setMainThinkingLevel("high");
+
+    await harness.runSessionStart();
+    await harness.command("btw:model", "fast-provider fast-model custom-api");
+    await harness.command("btw:thinking", "low");
+    await harness.command("btw", "first question");
+
+    await harness.command("btw:new", "");
+
+    expect(getCustomEntries(harness.entries, "btw-model-override").at(-1)?.data).toMatchObject({ action: "clear" });
+    expect(getCustomEntries(harness.entries, "btw-thinking-override").at(-1)?.data).toMatchObject({ action: "clear" });
+    const afterNew = createAgentSessionMock.mock.calls[1][0];
+    expect(afterNew.model).toBe(harness.baseCtx.model);
+    expect(afterNew.thinkingLevel).toBe("high");
+
+    await harness.command("btw:model", "fast-provider fast-model custom-api");
+    await harness.command("btw:clear", "");
+
+    // Restoring the session must not resurrect overrides cleared by /clear.
+    await harness.runEvent("session_start");
+    await harness.command("btw", "after clear");
+
+    const afterClear = createAgentSessionMock.mock.calls.at(-1)?.[0];
+    expect(afterClear.model).toBe(harness.baseCtx.model);
+    expect(afterClear.thinkingLevel).toBe("high");
+  });
+
   it("restores BTW override state from session history", async () => {
     const harness = createHarness([
       {

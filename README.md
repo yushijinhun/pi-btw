@@ -119,6 +119,7 @@ pi install /absolute/path/to/pi-btw
 ### `/btw:new [question]`
 
 - clears the current BTW thread
+- resets BTW-only model and thinking overrides, so the new thread uses the main thread settings
 - starts a fresh thread that still inherits the current main-session context
 - optionally asks the first question in the new thread immediately
 - if no question is provided, opens a fresh BTW modal ready for the next prompt
@@ -146,6 +147,7 @@ pi install /absolute/path/to/pi-btw
 
 - dismisses the BTW modal/widget
 - clears the current BTW thread
+- resets BTW-only model and thinking overrides
 
 ### `/btw:copy [--all]`
 

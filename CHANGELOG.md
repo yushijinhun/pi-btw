@@ -31,6 +31,8 @@ All notable changes to this project are documented here.
 - Changing the BTW model or thinking level updates the side session in place,
   so the thread, the stats line, and an answer in progress are kept. BTW
   replaces the session only when the change cannot be applied in place.
+- `/btw:new` and `/btw:clear` reset the BTW-only model and thinking overrides,
+  so the next thread uses the main thread settings.
 
 ## [0.9.0] - 2026-12-03
 
