@@ -1380,8 +1380,12 @@ export class BtwOverlayComponent extends Container implements Focusable {
   }
 
   set focused(value: boolean) {
+    if (this._focused === value) {
+      return;
+    }
     this._focused = value;
     this.input.focused = value;
+    this.tui.requestRender();
   }
 
   constructor(
@@ -1510,29 +1514,35 @@ export class BtwOverlayComponent extends Container implements Focusable {
     return this.getWidthMode() === "full";
   }
 
+  /** Window frame color: grey while the overlay does not hold focus. */
+  private get frameColor(): "border" | "borderMuted" {
+    return this._focused ? "border" : "borderMuted";
+  }
+
   private frameLine(content: string, innerWidth: number): string {
     const truncated = truncateToWidth(content, innerWidth, "");
     const padding = Math.max(0, innerWidth - visibleWidth(truncated));
     if (this.borderless) {
       return `${truncated}${" ".repeat(padding)}`;
     }
-    return `${this.theme.fg("border", "│")}${truncated}${" ".repeat(padding)}${this.theme.fg("border", "│")}`;
+    const bar = this.theme.fg(this.frameColor, "│");
+    return `${bar}${truncated}${" ".repeat(padding)}${bar}`;
   }
 
   private ruleLine(innerWidth: number): string {
     if (this.borderless) {
-      return this.theme.fg("border", "─".repeat(innerWidth));
+      return this.theme.fg(this.frameColor, "─".repeat(innerWidth));
     }
-    return this.theme.fg("border", `├${"─".repeat(innerWidth)}┤`);
+    return this.theme.fg(this.frameColor, `├${"─".repeat(innerWidth)}┤`);
   }
 
   private borderLine(innerWidth: number, edge: "top" | "bottom"): string {
     if (this.borderless) {
-      return this.theme.fg("border", "─".repeat(innerWidth));
+      return this.theme.fg(this.frameColor, "─".repeat(innerWidth));
     }
     const left = edge === "top" ? "┌" : "└";
     const right = edge === "top" ? "┐" : "┘";
-    return this.theme.fg("border", `${left}${"─".repeat(innerWidth)}${right}`);
+    return this.theme.fg(this.frameColor, `${left}${"─".repeat(innerWidth)}${right}`);
   }
 
   private wrapTranscript(innerWidth: number): string[] {
@@ -1645,7 +1655,7 @@ export class BtwOverlayComponent extends Container implements Focusable {
     if (this.borderless) {
       return `${inputLine}${" ".repeat(padding)}`;
     }
-    return `${this.theme.fg("border", "│")}${inputLine}${" ".repeat(padding)}${this.theme.fg("border", "│")}`;
+    return `${this.theme.fg(this.frameColor, "│")}${inputLine}${" ".repeat(padding)}${this.theme.fg(this.frameColor, "│")}`;
   }
 
   private fitRenderedLine(line: string, width: number): string {

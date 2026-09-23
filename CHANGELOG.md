@@ -17,6 +17,7 @@ All notable changes to this project are documented here.
   completes, instead of showing "Ready" hints.
 - The status line moved below the composer and takes no space when empty. The
   stats line sits at the bottom of the window.
+- The BTW window frame turns grey while the window does not have focus.
 
 ## [0.9.0] - 2026-12-03
 

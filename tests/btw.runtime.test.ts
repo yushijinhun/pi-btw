@@ -2935,6 +2935,32 @@ describe("btw runtime behavior", () => {
     expect(fullRender.every((line: string) => !line.includes("│"))).toBe(true);
   });
 
+  it("greys the window frame while the overlay is unfocused", async () => {
+    const harness = createHarness([], {
+      theme: {
+        fg: (name: string, text: string) => `<fg:${name}>${text}</fg:${name}>`,
+        bg: (name: string, text: string) => `<bg:${name}>${text}</bg:${name}>`,
+        italic: (text: string) => `<italic>${text}</italic>`,
+        bold: (text: string) => `<bold>${text}</bold>`,
+      },
+    });
+
+    await harness.runSessionStart();
+    await harness.command("btw", "");
+
+    const overlay = harness.latestOverlayComponent();
+    overlay.focused = false;
+    const unfocused = overlay.render(80);
+    expect(unfocused[0]).toContain("<fg:borderMuted>┌");
+    expect(unfocused[0]).not.toContain("<fg:border>┌");
+    expect(unfocused.at(-1)).toContain("<fg:borderMuted>└");
+
+    overlay.focused = true;
+    const focused = overlay.render(80);
+    expect(focused[0]).toContain("<fg:border>┌");
+    expect(focused.at(-1)).toContain("<fg:border>└");
+  });
+
   it("does not change Pi-owned terminal mouse reporting in fullscreen mode", async () => {
     const harness = createHarness([], { tuiMode: "fullscreen" });
 
