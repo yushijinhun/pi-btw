@@ -28,6 +28,9 @@ All notable changes to this project are documented here.
   BTW prompts, `@` completes file paths, and slash command completion also
   suggests arguments such as thinking levels. `Up` and `Down` no longer scroll
   the transcript; use `PageUp` and `PageDown`.
+- Changing the BTW model or thinking level updates the side session in place,
+  so the thread, the stats line, and an answer in progress are kept. BTW
+  replaces the session only when the change cannot be applied in place.
 
 ## [0.9.0] - 2026-12-03
 

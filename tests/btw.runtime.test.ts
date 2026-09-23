@@ -385,6 +385,8 @@ function createMockAgentSession(options: any) {
   );
   let stateMessages: any[] = seedMessages.map((message: any) => structuredClone(message));
   let isStreaming = false;
+  let currentModel = options.model;
+  let currentThinkingLevel = options.thinkingLevel ?? "off";
   let activeTools: string[] = [...(options.tools ?? [])];
 
   const emit = (event: any) => {
@@ -400,6 +402,10 @@ function createMockAgentSession(options: any) {
     emit,
     getListenerCount: () => listeners.size,
     getIsStreaming: () => isStreaming,
+    setModelCalls: [] as any[],
+    setThinkingLevelCalls: [] as string[],
+    getModel: () => currentModel,
+    getThinkingLevel: () => currentThinkingLevel,
     session: null as any,
   };
 
@@ -415,7 +421,8 @@ function createMockAgentSession(options: any) {
       get messages() {
         return stateMessages;
       },
-      model: options.model,
+      model: currentModel,
+      thinkingLevel: currentThinkingLevel,
       tools: (options.tools ?? []).map((name: string) => ({ name })),
     },
     // Minimal AgentSession surface used by the overlay's FooterComponent status line.
@@ -432,8 +439,21 @@ function createMockAgentSession(options: any) {
       isUsingSubscription: () => false,
     },
     get model() {
-      return options.model;
+      return currentModel;
     },
+    get thinkingLevel() {
+      return currentThinkingLevel;
+    },
+    setModel: vi.fn(async (model: any) => {
+      currentModel = model;
+      session.state.model = model;
+      record.setModelCalls.push(model);
+    }),
+    setThinkingLevel: vi.fn((level: string) => {
+      currentThinkingLevel = level;
+      session.state.thinkingLevel = level;
+      record.setThinkingLevelCalls.push(level);
+    }),
     get isStreaming() {
       return isStreaming;
     },
@@ -1264,15 +1284,36 @@ describe("btw runtime behavior", () => {
     expect(subSessionRecords[1].options.tools).toEqual(["read", "grep", "find", "ls"]);
   });
 
-  it.each(["btw:clear", "btw:new", "btw:model", "btw:thinking", "session_tree", "session_shutdown"])("cleans up extensions on %s", async (action) => {
+  it.each(["btw:clear", "btw:new", "btw:model", "btw:thinking", "session_tree", "session_shutdown"])("cleans up extensions when %s disposes the session", async (action) => {
     const harness = createHarness();
     allowExtensionTools();
     await harness.runSessionStart();
     await harness.command("btw", "first question");
+    const session = subSessionRecords[0].session;
+    // Overrides replace the session only when updating it in place fails.
+    if (action === "btw:model") {
+      session.setModel.mockRejectedValueOnce(new Error("provider not registered in the child runtime"));
+    } else if (action === "btw:thinking") {
+      session.setThinkingLevel.mockImplementationOnce(() => {
+        throw new Error("cannot change thinking level in place");
+      });
+    }
     if (action.startsWith("session_")) await harness.runEvent(action);
     else await harness.command(action, action === "btw:model" ? "fast-provider fast-model custom-api" : action === "btw:thinking" ? "low" : "");
-    expect(subSessionRecords[0].session.extensionRunner.emit).toHaveBeenCalledTimes(1);
-    expect(subSessionRecords[0].session.dispose).toHaveBeenCalledTimes(1);
+    expect(session.extensionRunner.emit).toHaveBeenCalledTimes(1);
+    expect(session.extensionRunner.emit).toHaveBeenCalledWith({ type: "session_shutdown", reason: "quit" });
+    expect(session.dispose).toHaveBeenCalledTimes(1);
+    if (action === "btw:model" || action === "btw:thinking") {
+      expect(subSessionRecords).toHaveLength(2);
+      const replacement = subSessionRecords[1].session;
+      expect(replacement.getActiveToolNames()).toEqual(session.getActiveToolNames());
+      expect(replacement.bindExtensions).toHaveBeenCalledTimes(1);
+      if (action === "btw:model") {
+        expect(replacement.model).toMatchObject({ provider: "fast-provider", id: "fast-model" });
+      } else {
+        expect(replacement.thinkingLevel).toBe("low");
+      }
+    }
   });
 
   it("reports loading/config errors without starting a partially configured child", async () => {
@@ -1572,6 +1613,12 @@ describe("btw runtime behavior", () => {
       id: "fast-model",
       api: "custom-api",
     });
+
+    const record = subSessionRecords[0];
+    expect(record.getModel()).toMatchObject({ provider: "fast-provider", id: "fast-model" });
+    expect(record.session.dispose).not.toHaveBeenCalled();
+    expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
+    expect(overlay.render(120).at(-2)).toContain("fast-model");
   });
 
   it("cycles the BTW-only thinking level with app.thinking.cycle", async () => {
@@ -1604,6 +1651,33 @@ describe("btw runtime behavior", () => {
     const overrides = getCustomEntries(harness.entries, "btw-thinking-override");
     expect(overrides).toHaveLength(1);
     expect(overrides.at(-1)?.data).toMatchObject({ action: "set", thinkingLevel: "minimal" });
+
+    const record = subSessionRecords[0];
+    expect(record.getThinkingLevel()).toBe("minimal");
+    expect(record.setModelCalls).toHaveLength(1);
+    expect(record.session.dispose).not.toHaveBeenCalled();
+    expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("replaces the side session when its runtime cannot switch models in place", async () => {
+    const harness = createHarness([], {
+      keybindingMatches: (_data, id) => id === "app.model.cycleForward",
+    });
+
+    await harness.runSessionStart();
+    await harness.command("btw", "");
+    const overlay = harness.latestOverlayComponent();
+
+    subSessionRecords[0].session.setModel = vi.fn(async () => {
+      throw new Error("provider not registered in the child runtime");
+    });
+    overlay.input.handleInput("k");
+    await flushAsyncWork();
+
+    expect(createAgentSessionMock).toHaveBeenCalledTimes(2);
+    expect(subSessionRecords).toHaveLength(2);
+    expect(subSessionRecords[1].getModel()).toMatchObject({ provider: "fast-provider", id: "fast-model" });
+    expect(overlay.render(120).at(-2)).toContain("fast-model");
   });
 
   it("restores BTW override state from session history", async () => {
@@ -1697,26 +1771,57 @@ describe("btw runtime behavior", () => {
     ).toBe(true);
   });
 
-  it("disposing an active BTW session on override change preserves the hidden thread and applies the new settings next turn", async () => {
+  it.each([false, true])("applies overrides in place and preserves the hidden thread (extensions: %s)", async (withExtensions) => {
     const harness = createHarness();
+    if (withExtensions) allowExtensionTools();
 
     await harness.runSessionStart();
     await harness.command("btw", "first question");
 
-    const firstSession = subSessionRecords[0].session;
+    const sessionRecord = subSessionRecords[0];
     await harness.command("btw:thinking", "low");
 
-    expect(firstSession.abort).toHaveBeenCalledTimes(1);
-    expect(firstSession.dispose).toHaveBeenCalledTimes(1);
+    expect(sessionRecord.session.dispose).not.toHaveBeenCalled();
+    expect(sessionRecord.getThinkingLevel()).toBe("low");
     expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
 
     await harness.command("btw:model", "fast-provider fast-model custom-api");
+    expect(sessionRecord.session.dispose).not.toHaveBeenCalled();
+    expect(sessionRecord.getModel()).toMatchObject({ provider: "fast-provider", id: "fast-model" });
+    expect(sessionRecord.setThinkingLevelCalls).toEqual(["low"]);
+
     await harness.command("btw", "second question");
 
-    expect(createAgentSessionMock).toHaveBeenCalledTimes(2);
-    const secondOptions = createAgentSessionMock.mock.calls[1][0];
-    expect(secondOptions.model).toEqual({ provider: "fast-provider", id: "fast-model", api: "custom-api" });
-    expect(secondOptions.thinkingLevel).toBe("low");
+    expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
+    expect(sessionRecord.promptCalls).toHaveLength(2);
+    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(2);
+    expect(sessionRecord.session.extensionRunner.emit).not.toHaveBeenCalled();
+    expect(sessionRecord.session.bindExtensions).toHaveBeenCalledTimes(withExtensions ? 1 : 0);
+    expect(sessionRecord.session.getActiveToolNames()).toEqual([
+      "read", "bash", "edit", "write", ...(withExtensions ? ["web_search", "fetch_content"] : []),
+    ]);
+  });
+
+  it.each(["btw:thinking", "btw:model"])("keeps an answer that is streaming when %s switches the session in place", async (command) => {
+    const harness = createHarness();
+    const blocking = createBlockingSuccessStream("Late answer");
+    promptStreamMock.mockImplementationOnce(() => blocking.stream());
+
+    await harness.runSessionStart();
+    const pending = harness.command("btw", "first question");
+    await flushAsyncWork();
+    const record = subSessionRecords[0];
+    expect(record.getIsStreaming()).toBe(true);
+
+    await harness.command(command, command === "btw:model" ? "fast-provider fast-model custom-api" : "low");
+    blocking.release();
+    await pending;
+    await settleBtwTurn();
+
+    expect(record.session.dispose).not.toHaveBeenCalled();
+    const entries = getCustomEntries(harness.entries, "btw-thread-entry");
+    expect(entries).toHaveLength(1);
+    expect(entries[0].data).toMatchObject({ question: "first question", answer: "Late answer" });
   });
 
   it("contextual BTW strips parent tool declarations from seeded system messages", async () => {

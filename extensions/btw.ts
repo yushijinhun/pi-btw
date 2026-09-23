@@ -1875,6 +1875,7 @@ export default function (pi: ExtensionAPI) {
   const btwPromptHistory: string[] = [];
   let btwLifecycleGeneration = 0;
   let btwSubmissionQueue = Promise.resolve();
+  let btwOverrideQueue = Promise.resolve();
   // Idle getSystemPrompt() lacks sections extensions add per turn; reuse the prompt the main model last saw.
   let lastTurnSystemPrompt: string | undefined;
   const parentSystemPrompt = (ctx: ExtensionCommandContext) => lastTurnSystemPrompt ?? ctx.getSystemPrompt();
@@ -2223,39 +2224,110 @@ export default function (pi: ExtensionAPI) {
     return `BTW thinking: ${settings.thinkingLevel} (${source}).`;
   }
 
+  /**
+   * Apply the resolved settings to the live side session when its runtime can
+   * switch models in place. Replacing the session is the fallback because it
+   * tears down the session the overlay footer renders from.
+   */
+  async function tryApplyBtwSettingsToActiveSession(settings: ResolvedBtwSettings): Promise<boolean> {
+    const session = activeBtwSession?.session;
+    if (!session || !settings.model) {
+      return false;
+    }
+
+    try {
+      const currentModel = session.model;
+      if (
+        !currentModel ||
+        currentModel.provider !== settings.model.provider ||
+        currentModel.id !== settings.model.id
+      ) {
+        await session.setModel(settings.model);
+      }
+      if (session.thinkingLevel !== settings.thinkingLevel) {
+        session.setThinkingLevel(settings.thinkingLevel);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Rebuild the side session after replacement so the footer keeps rendering its model line. */
+  async function restoreBtwSession(ctx: ExtensionCommandContext): Promise<void> {
+    if (activeBtwSession || !overlayRuntime?.handle || !canRenderBtwOverlay(ctx)) {
+      return;
+    }
+
+    try {
+      await ensureBtwSession(ctx, pendingMode);
+      if (activeBtwSession) {
+        subscribeOverlayToActiveBtwSession(ctx);
+      }
+    } catch (error) {
+      notify(ctx, error instanceof Error ? error.message : String(error), "error");
+    }
+  }
+
+  /**
+   * Serialize override applications: a held model/thinking shortcut can fire
+   * while an async auth check is still running, and interleaved session
+   * replacements would otherwise leave the side thread on a stale model.
+   */
+  function enqueueBtwOverrideChange(work: () => Promise<void>): Promise<void> {
+    const next = btwOverrideQueue.then(work, work);
+    btwOverrideQueue = next.catch(() => {});
+    return next;
+  }
+
+  async function applyBtwOverrideChange(
+    ctx: ExtensionCommandContext,
+    buildMessage: (settings: ResolvedBtwSettings) => { message: string; detail: string },
+  ): Promise<void> {
+    await enqueueBtwOverrideChange(async () => {
+      const settings = await resolveBtwSettings(ctx);
+      if (!(await tryApplyBtwSettingsToActiveSession(settings))) {
+        // Replacing the session drops work started with the old settings. An in-place
+        // switch keeps the lifecycle, so an answer that is still streaming is recorded.
+        invalidateBtwLifecycle();
+        await disposeBtwSession();
+        await restoreBtwSession(ctx);
+      }
+      const { message, detail } = buildMessage(settings);
+      setOverlayStatus(message, ctx);
+      notify(ctx, `${message} ${detail}`, "info");
+    });
+  }
+
   async function setBtwModelOverride(ctx: ExtensionCommandContext, nextModel: SessionModel | null): Promise<void> {
-    invalidateBtwLifecycle();
     btwModelOverride = nextModel;
     const details: BtwModelOverrideDetails = nextModel
       ? { action: "set", timestamp: Date.now(), provider: nextModel.provider, id: nextModel.id, api: nextModel.api }
       : { action: "clear", timestamp: Date.now() };
     pi.appendEntry(BTW_MODEL_OVERRIDE_TYPE, details);
-    await disposeBtwSession();
-    const settings = await resolveBtwSettings(ctx);
-    const message = nextModel
-      ? `BTW model override set to ${formatModelRef(nextModel)}.`
-      : "BTW model override cleared. BTW now inherits the main thread model.";
-    setOverlayStatus(message, ctx);
-    notify(ctx, `${message} ${describeResolvedModel(settings)}`, "info");
+    await applyBtwOverrideChange(ctx, (settings) => {
+      const message = btwModelOverride
+        ? `BTW model override set to ${formatModelRef(btwModelOverride)}.`
+        : "BTW model override cleared. BTW now inherits the main thread model.";
+      return { message, detail: describeResolvedModel(settings) };
+    });
   }
 
   async function setBtwThinkingOverride(
     ctx: ExtensionCommandContext,
     nextThinkingLevel: SessionThinkingLevel | null,
   ): Promise<void> {
-    invalidateBtwLifecycle();
     btwThinkingOverride = nextThinkingLevel;
     const details: BtwThinkingOverrideDetails = nextThinkingLevel
       ? { action: "set", timestamp: Date.now(), thinkingLevel: nextThinkingLevel }
       : { action: "clear", timestamp: Date.now() };
     pi.appendEntry(BTW_THINKING_OVERRIDE_TYPE, details);
-    await disposeBtwSession();
-    const settings = await resolveBtwSettings(ctx);
-    const message = nextThinkingLevel
-      ? `BTW thinking override set to ${nextThinkingLevel}.`
-      : "BTW thinking override cleared. BTW now inherits the main thread thinking level.";
-    setOverlayStatus(message, ctx);
-    notify(ctx, `${message} ${describeResolvedThinking(settings)}`, "info");
+    await applyBtwOverrideChange(ctx, (settings) => {
+      const message = btwThinkingOverride
+        ? `BTW thinking override set to ${btwThinkingOverride}.`
+        : "BTW thinking override cleared. BTW now inherits the main thread thinking level.";
+      return { message, detail: describeResolvedThinking(settings) };
+    });
   }
 
   async function cycleBtwThinkingLevel(ctx: ExtensionContext | ExtensionCommandContext): Promise<void> {
@@ -2560,10 +2632,14 @@ export default function (pi: ExtensionAPI) {
             createBtwAutocompleteProvider(ctx.sessionManager.getCwd()),
             btwPromptHistory,
             () => {
-              void cycleBtwThinkingLevel(ctx);
+              void cycleBtwThinkingLevel(ctx).catch((error) => {
+                notify(ctx, error instanceof Error ? error.message : String(error), "error");
+              });
             },
             (direction) => {
-              void cycleBtwModel(ctx, direction);
+              void cycleBtwModel(ctx, direction).catch((error) => {
+                notify(ctx, error instanceof Error ? error.message : String(error), "error");
+              });
             },
             () => activeBtwSession?.workspace?.label ?? "local",
           );
