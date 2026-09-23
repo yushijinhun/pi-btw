@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { initTheme, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { CURSOR_MARKER, Input, KeybindingsManager, Text, TUI_KEYBINDINGS, TuiAltScreen, visibleWidth, type Terminal, type TUI } from "@earendil-works/pi-tui";
+import { getSelectListTheme, initTheme, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { CURSOR_MARKER, Editor, Input, KeybindingsManager, Text, TUI_KEYBINDINGS, TuiAltScreen, visibleWidth, type Terminal, type TUI } from "@earendil-works/pi-tui";
 import { BtwOverlayComponent } from "../extensions/btw";
 
 initTheme("dark", false);
@@ -10,9 +10,13 @@ const theme = {
   bold: (text: string) => text,
 } as ExtensionContext["ui"]["theme"];
 
+function stubTui() {
+  return { mode: "fullscreen", terminal: { rows: 30, columns: 100 }, requestRender: vi.fn() } as unknown as TUI;
+}
+
 function fixture(mode: "window" | "full", tui?: TUI) {
   return new BtwOverlayComponent(
-    tui ?? { mode: "fullscreen", requestRender: vi.fn() } as unknown as TUI,
+    tui ?? stubTui(),
     theme, new KeybindingsManager(TUI_KEYBINDINGS), () => [], () => null,
     () => "contextual", () => mode, vi.fn(), vi.fn(), vi.fn(), vi.fn(),
   );
@@ -47,7 +51,15 @@ describe("BTW IME cursor positioning", () => {
     overlay.setDraft(draft);
     const lines = overlay.render(width);
     const cursor = cursorPosition(lines);
-    const inputRow = lines.length - 3;
+    const borderWidth = mode === "window" ? 1 : 0;
+    // The overlay embeds Pi's editor; compare against a standalone editor at the same inner width.
+    const nativeEditor = new Editor(stubTui(), { borderColor: (text) => text, selectList: getSelectListTheme() }, { paddingX: 1 });
+    nativeEditor.focused = true;
+    nativeEditor.setText(draft);
+    const nativeLines = nativeEditor.render(width - borderWidth * 2);
+    const nativeCursor = cursorPosition(nativeLines);
+    // The editor block sits above the status line and the bottom border.
+    const inputRow = lines.length - 2 - nativeLines.length + nativeCursor.row;
     expect(cursor.row).toBe(inputRow);
     expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
     expect(visibleWidth(lines[inputRow])).toBe(width);
@@ -57,11 +69,6 @@ describe("BTW IME cursor positioning", () => {
     } else {
       expect(lines[inputRow]).not.toContain("│");
     }
-    const nativeInput = new Input();
-    nativeInput.focused = true;
-    nativeInput.handleInput(`\x1b[200~${draft}\x1b[201~`);
-    const borderWidth = mode === "window" ? 1 : 0;
-    const nativeCursor = cursorPosition(nativeInput.render(width - borderWidth * 2));
     expect(cursor.col).toBe(borderWidth + nativeCursor.col);
     expect(overlay.focused).toBe(true);
     expect(overlay.getDraft()).toBe(draft);

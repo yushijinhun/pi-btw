@@ -619,7 +619,7 @@ function createHarness(
   const terminalWrites: string[] = [];
   const tui = {
     requestRender: vi.fn(),
-    terminal: { write: (data: string) => terminalWrites.push(data) },
+    terminal: { write: (data: string) => terminalWrites.push(data), rows: 30 },
     mode: options.tuiMode,
   };
   const theme = options.theme ?? {
@@ -636,6 +636,7 @@ function createHarness(
     getEntries: () => entries,
     getLeafId: () => "leaf",
     getBranch: () => entries,
+    getCwd: () => process.cwd(),
   };
 
   const model = { provider: "test-provider", id: "test-model", api: "openai-responses" };
@@ -2007,10 +2008,10 @@ describe("btw runtime behavior", () => {
     await harness.command("btw", "");
 
     const overlay = harness.latestOverlayComponent();
-    overlay.input.setValue("draft follow-up");
+    overlay.input.setText("draft follow-up");
     overlay.input.handleInput("\x03");
 
-    expect(overlay.input.getValue()).toBe("");
+    expect(overlay.input.getText()).toBe("");
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(0);
   });
 
@@ -2023,7 +2024,7 @@ describe("btw runtime behavior", () => {
     await harness.command("btw", "");
 
     const overlay = harness.latestOverlayComponent();
-    overlay.input.setValue("");
+    overlay.input.setText("");
     overlay.input.handleInput("\x03");
     await flushAsyncWork();
 
@@ -2039,11 +2040,61 @@ describe("btw runtime behavior", () => {
     await harness.command("btw", "");
 
     const overlay = harness.latestOverlayComponent();
-    overlay.input.setValue("draft follow-up");
+    overlay.input.setText("draft follow-up");
     overlay.input.handleInput("\x1b");
     await flushAsyncWork();
 
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(1);
+  });
+
+  it("completes BTW slash commands in the composer", async () => {
+    const harness = createHarness();
+
+    await harness.runSessionStart();
+    await harness.command("btw", "");
+
+    const overlay = harness.latestOverlayComponent();
+    overlay.input.handleInput("/");
+    await flushAsyncWork();
+
+    expect(overlay.input.isShowingAutocomplete()).toBe(true);
+    const rendered = overlay.render(80).join("\n");
+    expect(rendered).toContain("btw:ask");
+    expect(rendered).toContain("btw:new");
+  });
+
+  it("recalls submitted BTW prompts with the up arrow", async () => {
+    const harness = createHarness();
+    promptStreamMock.mockImplementationOnce(() => streamAnswer("First answer"));
+
+    await harness.runSessionStart();
+    await harness.command("btw", "");
+
+    const overlay = harness.latestOverlayComponent();
+    overlay.input.onSubmit?.("first question");
+    await flushAsyncWork();
+
+    overlay.input.handleInput("\x1b[A");
+    expect(overlay.input.getText()).toBe("first question");
+  });
+
+  it("keeps composer history across overlay reopen", async () => {
+    const harness = createHarness();
+    promptStreamMock.mockImplementationOnce(() => streamAnswer("First answer"));
+
+    await harness.runSessionStart();
+    await harness.command("btw", "");
+
+    const overlay = harness.latestOverlayComponent();
+    overlay.input.onSubmit?.("first question");
+    await flushAsyncWork();
+    overlay.input.onEscape?.();
+    await flushAsyncWork();
+
+    await harness.command("btw", "");
+    const reopened = harness.latestOverlayComponent();
+    reopened.input.handleInput("\x1b[A");
+    expect(reopened.input.getText()).toBe("first question");
   });
 
   it("aborts mid-stream on first Escape but keeps the overlay open, then dismisses on second Escape", async () => {
@@ -2665,7 +2716,7 @@ describe("btw runtime behavior", () => {
     await harness.command("btw", "first question");
 
     const overlay = harness.latestOverlayComponent();
-    overlay.input.setValue("follow-up question");
+    overlay.input.setText("follow-up question");
     overlay.input.onSubmit?.("follow-up question");
     await flushAsyncWork();
 
@@ -3101,7 +3152,6 @@ describe("btw runtime behavior", () => {
 
     const populatedLines = overlay.render(80);
     const emptyStateLine = emptyLines.find((line: string) => line.includes("No BTW thread yet."));
-    const inputLine = populatedLines.at(-3);
     const assistantBodyLine = populatedLines.find((line: string) => line.includes("First answer"));
 
     expect(emptyLines.length).toBe(populatedLines.length);
@@ -3112,8 +3162,11 @@ describe("btw runtime behavior", () => {
     expect(emptyStateLine).toContain("<fg:border>│</fg:border><fg:dim>No BTW thread yet.");
     expect(emptyStateLine).not.toContain("<fg:border>│</fg:border> <fg:dim>No BTW thread yet.");
     expect(assistantBodyLine).toContain("<fg:border>│</fg:border>    First answer");
-    expect(inputLine).toContain("<fg:border>│</fg:border>> ");
-    expect(inputLine).not.toContain("\x1b_pi:c\x07");
+    // The composer is an embedded CustomEditor: its empty content row carries the reverse-video cursor.
+    // Pi 1.5 emits a fake cursor marker that the TUI turns into reverse video when compositing.
+    expect(populatedLines.some((line: string) => /\x1b\[7m|\x1b_pi:fc\x07/.test(line))).toBe(true);
+    // The focused composer keeps one hardware cursor marker so IME candidates follow the BTW input.
+    expect(populatedLines.join("\n").split("\x1b_pi:c\x07")).toHaveLength(2);
   });
 
   it("/btw:new appends a reset marker, disposes the old sub-session, clears prior hidden thread state, stays contextual, and reopens a fresh thread", async () => {
@@ -4170,7 +4223,7 @@ describe("btw runtime behavior", () => {
 
     overlay.setDraft("x".repeat(200));
     const lines = overlay.render(79) as string[];
-    const inputLine = lines.at(-3) ?? "";
+    const inputLine = lines.find((line) => line.includes("xxxx")) ?? "";
 
     expect(lines.every((line) => visibleWidth(line) <= 79)).toBe(true);
     expect(visibleWidth(inputLine)).toBe(79);

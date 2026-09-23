@@ -22,7 +22,7 @@ function fixture(widthMode: "window" | "full" = "window", short = false, tui?: T
     text: Array.from({ length: short ? 1 : 80 }, (_, index) => `line ${String(index).padStart(3, "0")}`).join("\n"),
   }];
   const overlay = new BtwOverlayComponent(
-    tui ?? { mode: "fullscreen", requestRender, terminal: { write } } as unknown as TUI,
+    tui ?? { mode: "fullscreen", requestRender, terminal: { write, rows: 30 } } as unknown as TUI,
     theme, new KeybindingsManager(TUI_KEYBINDINGS), () => entries, () => null,
     () => "contextual", () => widthMode, submit, dismiss, vi.fn(), vi.fn(),
   );
@@ -109,15 +109,15 @@ describe("BTW overlay mouse scrolling", () => {
     expect(overlay.focused).toBe(false);
   });
 
-  it("retains raw SGR and keyboard scrolling for older Pi versions and regular mode", () => {
+  it("retains raw SGR and PageUp/PageDown scrolling for older Pi versions and regular mode", () => {
     const { overlay } = fixture();
     const initial = hiddenLines(overlay);
     overlay.handleInput("\x1b[<64;12;8M");
     expect(hiddenLines(overlay).above).toBe(initial.above - 3);
     overlay.handleInput("\x1b[<65;12;8M");
     expect(hiddenLines(overlay)).toEqual(initial);
+    // Up/Down belong to the embedded editor (cursor movement and prompt history).
     overlay.handleInput("\x1b[A");
-    expect(hiddenLines(overlay).below).toBe(1);
     overlay.handleInput("\x1b[B");
     expect(hiddenLines(overlay)).toEqual(initial);
     overlay.handleInput("\x1b[5~");
@@ -145,14 +145,15 @@ describe("BTW overlay mouse scrolling", () => {
     expect(hiddenLines(overlay).below).toBe(0);
   });
 
-  it("scrolls the transcript without changing slash completion or the draft", () => {
+  it("scrolls the transcript without changing slash completion or the draft", async () => {
     const { overlay } = fixture();
-    overlay.setDraft("/");
+    overlay.handleInput("/");
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const before = visibleText(overlay);
-    const selected = before.split("\n").find((line) => line.includes("→ /btw "));
+    const selected = before.split("\n").find((line) => line.includes("→ btw "));
     expect(selected).toBeDefined();
     overlay.handleMouse(mouseEvent("wheel", -3));
-    expect(visibleText(overlay).split("\n").find((line) => line.includes("→ /btw "))).toBe(selected);
+    expect(visibleText(overlay).split("\n").find((line) => line.includes("→ btw "))).toBe(selected);
     expect(overlay.getDraft()).toBe("/");
     expect(hiddenLines(overlay).below).toBe(3);
   });

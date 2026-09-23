@@ -97,9 +97,9 @@ pi install /absolute/path/to/pi-btw
 
 ## Overlay controls
 
+- `PageUp` / `PageDown` scroll the transcript unless the editor's autocomplete list is open
 - the focused composer keeps the terminal cursor at the BTW input for IME candidate positioning, including during background main-session redraws
 - mouse-wheel input over BTW scrolls its transcript without scrolling the main session, including at the top/bottom boundaries; recent Pi fullscreen versions route wheel input outside BTW to the main session (on Pi 0.85.x, switch focus to the main editor first)
-- `Up` / `Down` and `PageUp` / `PageDown` scroll the focused BTW transcript (Up/Down navigate suggestions while slash completion is open)
 - `Alt+w` toggles the overlay between the framed window layout (inset from the terminal edges) and a full-width layout
 - full-width mode makes terminal Shift+drag selection capture only the dialog's own text, which is handy for copying without pulling in surrounding main-screen content
 - window mode keeps the full box frame; full-width mode drops the side borders and corner glyphs (keeping only horizontal rules) so those border columns never land inside a drag selection
@@ -111,6 +111,8 @@ pi install /absolute/path/to/pi-btw
 - identifiers combine `ctrl`, `shift`, `alt`, and `super` with a single base key (letter, digit, symbol, or named key like `enter`/`f5`); blank or invalid entries are ignored, and the defaults are kept if none are usable
 - while BTW is streaming, the first `Esc` aborts the request and keeps its partial transcript visible; press `Esc` again to dismiss
 - while BTW is idle, `Esc` dismisses the overlay immediately
+- `Up` in an empty composer recalls earlier BTW prompts, newest first; `Down` moves back toward the draft
+- `@` in the composer completes file paths, as in Pi's main editor
 - BTW now opens top-centered so the main session remains visible underneath it
 
 ### `/btw:new [question]`

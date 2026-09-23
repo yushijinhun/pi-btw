@@ -18,6 +18,10 @@ All notable changes to this project are documented here.
 - The status line moved below the composer and takes no space when empty. The
   stats line sits at the bottom of the window.
 - The BTW window frame turns grey while the window does not have focus.
+- The BTW composer is Pi's editor. `Up` in an empty composer recalls earlier
+  BTW prompts, `@` completes file paths, and slash command completion also
+  suggests arguments such as thinking levels. `Up` and `Down` no longer scroll
+  the transcript; use `PageUp` and `PageDown`.
 
 ## [0.9.0] - 2026-12-03
 

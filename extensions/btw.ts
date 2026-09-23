@@ -1,11 +1,15 @@
+import { existsSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import {
   buildSessionContext,
   copyToClipboard,
   createAgentSession,
   createExtensionRuntime,
+  CustomEditor,
   FooterComponent,
   getAgentDir,
   getMarkdownTheme,
+  getSelectListTheme,
   ModelRuntime,
   SessionManager,
   type AgentSession,
@@ -14,6 +18,7 @@ import {
   type ExtensionAPI,
   type ExtensionCommandContext,
   type ExtensionContext,
+  type KeybindingsManager,
   type ReadonlyFooterDataProvider,
   type ResourceLoader,
 } from "@earendil-works/pi-coding-agent";
@@ -25,8 +30,8 @@ import {
 } from "@earendil-works/pi-ai";
 import {
   Box,
+  CombinedAutocompleteProvider,
   Container,
-  Input,
   Key,
   Markdown,
   Text,
@@ -34,12 +39,13 @@ import {
   truncateToWidth,
   visibleWidth,
   wrapTextWithAnsi,
+  type AutocompleteProvider,
   type Focusable,
-  type KeybindingsManager,
   type KeyId,
   type MarkdownTheme,
   type OverlayHandle,
   type OverlayOptions,
+  type SlashCommand,
   type TUI,
   type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
@@ -1305,8 +1311,12 @@ function notify(ctx: ExtensionContext | ExtensionCommandContext, message: string
   }
 }
 
-/** Base overlay rows outside the transcript viewport (the status row is added only when non-empty). */
-const BTW_OVERLAY_CHROME_LINES = 8;
+/**
+ * Overlay rows outside the transcript and the embedded editor: top border, mode line,
+ * summary line, the rule above the transcript, the stats line, and the bottom border.
+ * The editor block and an optional status row are added on top of this.
+ */
+const BTW_OVERLAY_CHROME_LINES = 6;
 /** Footer data for the side-thread status line; git branch and extension statuses stay empty by design. */
 const BTW_FOOTER_DATA: ReadonlyFooterDataProvider = {
   getGitBranch: () => null,
@@ -1315,6 +1325,82 @@ const BTW_FOOTER_DATA: ReadonlyFooterDataProvider = {
   getAvailableProviderCount: () => 2,
   onBranchChange: () => () => {},
 };
+
+/** Argument hints and completions for the BTW commands. */
+const BTW_COMMAND_COMPLETIONS: SlashCommand[] = [
+  { name: "btw:new", description: "Start a fresh BTW thread", argumentHint: "[question]" },
+  { name: "btw:ask", description: "Read-only side question", argumentHint: "[--save] <question>" },
+  { name: "btw:tangent", description: "Contextless tangent thread", argumentHint: "[--save] <question>" },
+  { name: "btw:clear", description: "Clear the BTW thread" },
+  {
+    name: "btw:copy",
+    description: "Copy the last BTW answer",
+    argumentHint: "[--all]",
+    getArgumentCompletions: (argumentPrefix: string) =>
+      "--all".startsWith(argumentPrefix.trim()) ? [{ value: "--all", label: "--all" }] : null,
+  },
+  { name: "btw:compact", description: "Compact the BTW context", argumentHint: "[instructions]" },
+  { name: "btw:inject", description: "Send the thread to the main agent", argumentHint: "<instructions>" },
+  { name: "btw:summarize", description: "Summarize the thread and send it to the main agent" },
+  {
+    name: "btw:model",
+    description: "Set the BTW-only model",
+    argumentHint: "<provider> <model> <api> | clear",
+    getArgumentCompletions: (argumentPrefix: string) => {
+      const items = ["clear"]
+        .filter((value) => value.startsWith(argumentPrefix.trim().toLowerCase()))
+        .map((value) => ({ value, label: value }));
+      return items.length > 0 ? items : null;
+    },
+  },
+  {
+    name: "btw:thinking",
+    description: "Set the BTW-only thinking level",
+    argumentHint: "<level> | clear",
+    getArgumentCompletions: (argumentPrefix: string) => {
+      const items = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "clear"]
+        .filter((value) => value.startsWith(argumentPrefix.trim().toLowerCase()))
+        .map((value) => ({ value, label: value }));
+      return items.length > 0 ? items : null;
+    },
+  },
+];
+
+/** Complete the commands registered with Pi, including their argument hints. */
+const BTW_AUTOCOMPLETE_COMMANDS: SlashCommand[] = BTW_COMMANDS.map((command) => ({
+  ...BTW_COMMAND_COMPLETIONS.find((completion) => completion.name === command.name),
+  ...command,
+}));
+
+/** Resolve the `fd` binary once so `@`-file completion can use it when present. */
+let fdPathCache: string | null | undefined;
+function resolveFdPath(): string | null {
+  if (fdPathCache !== undefined) {
+    return fdPathCache;
+  }
+
+  const suffixes = process.platform === "win32" ? ["", ...(process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";")] : [""];
+  for (const directory of (process.env.PATH ?? "").split(delimiter)) {
+    if (!directory) {
+      continue;
+    }
+    for (const suffix of suffixes) {
+      const candidate = join(directory, `fd${suffix.toLowerCase()}`);
+      if (existsSync(candidate)) {
+        fdPathCache = candidate;
+        return candidate;
+      }
+    }
+  }
+
+  fdPathCache = null;
+  return null;
+}
+
+function createBtwAutocompleteProvider(cwd: string): CombinedAutocompleteProvider {
+  return new CombinedAutocompleteProvider(BTW_AUTOCOMPLETE_COMMANDS, cwd, resolveFdPath());
+}
+
 /** Indent applied to transcript block bodies. */
 const BTW_BLOCK_INDENT = "    ";
 
@@ -1338,8 +1424,7 @@ function buildTranscriptBadge(
 }
 
 export class BtwOverlayComponent extends Container implements Focusable {
-  private readonly input: Input;
-  private readonly handleRawInput: (data: string) => void;
+  private readonly input: CustomEditor;
   private readonly transcript: Container;
   private readonly statusText: Text;
   private readonly modeText: Text;
@@ -1369,11 +1454,6 @@ export class BtwOverlayComponent extends Container implements Focusable {
   private statusTextValue = "";
   private footerLineValue = "";
   private footerRenderWidth = -1;
-  private readonly keybindings: KeybindingsManager;
-  private completionQuery = "";
-  private completionDismissedFor: string | null = null;
-  private completionItems: typeof BTW_COMMANDS[number][] = [];
-  private completionIndex = 0;
 
   get focused(): boolean {
     return this._focused;
@@ -1401,12 +1481,13 @@ export class BtwOverlayComponent extends Container implements Focusable {
     onUnfocus: () => void,
     onToggleWidth: () => void,
     getFooterLine: (width: number) => string | null = () => null,
+    autocompleteProvider: AutocompleteProvider | null = createBtwAutocompleteProvider(process.cwd()),
+    initialHistory: readonly string[] = [],
     getWorkspaceLabel: () => string = () => "local",
   ) {
     super();
     this.tui = tui;
     this.theme = theme;
-    this.keybindings = keybindings;
     this.markdownTheme = getMarkdownTheme();
     // Fullscreen Pi owns mouse reporting for the entire terminal session. In
     // regular mode BTW manages it while the overlay exists.
@@ -1427,8 +1508,24 @@ export class BtwOverlayComponent extends Container implements Focusable {
     this.transcript = new Container();
     this.statusText = new Text("", 1, 0);
 
-    this.input = new Input();
+    this.input = new CustomEditor(
+      tui,
+      {
+        borderColor: (text: string) => this.theme.fg(this.frameColor, text),
+        selectList: getSelectListTheme(),
+      },
+      keybindings,
+      { paddingX: 1, autocompleteMaxVisible: 5 },
+    );
+    if (autocompleteProvider) {
+      this.input.setAutocompleteProvider(autocompleteProvider);
+    }
+    // Re-seed prompts submitted in earlier overlay instances, oldest first so the most recent lands on top.
+    for (const entry of initialHistory) {
+      this.input.addToHistory(entry);
+    }
     this.input.onSubmit = (value) => {
+      this.input.addToHistory(value);
       this.followTranscript = true;
       this.onSubmitCallback(value);
     };
@@ -1441,11 +1538,11 @@ export class BtwOverlayComponent extends Container implements Focusable {
     }
 
     const originalHandleInput = this.input.handleInput.bind(this.input);
-    this.handleRawInput = originalHandleInput;
     this.input.handleInput = (data: string) => {
       if (keybindings.matches(data, "app.clear")) {
-        if (this.input.getValue().length > 0) {
-          this.setDraft("");
+        if (this.input.getText().length > 0) {
+          this.input.setText("");
+          this.tui.requestRender();
           return;
         }
 
@@ -1453,58 +1550,34 @@ export class BtwOverlayComponent extends Container implements Focusable {
         return;
       }
 
-      if (this.handleCompletionInput(data)) return;
-
-      if (keybindings.matches(data, "tui.select.cancel")) {
+      // Escape dismisses the overlay, but let the editor close its autocomplete list first.
+      if (keybindings.matches(data, "tui.select.cancel") && !this.input.isShowingAutocomplete()) {
         this.onDismissCallback();
         return;
       }
-      originalHandleInput(data);
-      this.updateCompletions();
+      const draft = this.input.getText();
+      const confirmingCompletion = this.input.isShowingAutocomplete()
+        && keybindings.matches(data, "tui.select.confirm");
+      const commandName = draft.match(/^\/(\S+)/)?.[1];
+      const knownCommand = BTW_AUTOCOMPLETE_COMMANDS.some((command) => command.name === commandName);
+      if (confirmingCompletion && knownCommand) {
+        // Enter submits a known command and its arguments as typed.
+        this.input.setText(draft);
+      }
+      const previousDisableSubmit = this.input.disableSubmit;
+      if (confirmingCompletion && !knownCommand && /^\/[^\s]*$/.test(draft)) {
+        // Pi completes slash commands and then submits; BTW waits for arguments.
+        this.input.disableSubmit = true;
+      }
+      try {
+        originalHandleInput(data);
+      } finally {
+        this.input.disableSubmit = previousDisableSubmit;
+      }
       this.tui.requestRender();
     };
 
     this.refresh();
-  }
-
-  private updateCompletions(): void {
-    const value = this.input.getValue();
-    if (value !== this.completionQuery) {
-      this.completionQuery = value;
-      this.completionIndex = 0;
-      this.completionDismissedFor = null;
-    }
-    this.completionItems = /^\/[^\s]*$/.test(value) && value !== this.completionDismissedFor
-      ? BTW_COMMANDS.filter((command) => `/${command.name}`.startsWith(value)) : [];
-  }
-
-  private handleCompletionInput(data: string): boolean {
-    this.updateCompletions();
-    if (!this.completionItems.length || this.keybindings.matches(data, "app.clear")) return false;
-    if (matchesKey(data, Key.up) || matchesKey(data, Key.down)) {
-      const delta = matchesKey(data, Key.up) ? -1 : 1;
-      this.completionIndex = (this.completionIndex + delta + this.completionItems.length) % this.completionItems.length;
-    } else if (matchesKey(data, Key.tab) || (matchesKey(data, Key.enter)
-      && !BTW_COMMANDS.some((command) => `/${command.name}` === this.input.getValue()))) {
-      this.setDraft(`/${this.completionItems[this.completionIndex].name} `);
-    } else if (this.keybindings.matches(data, "tui.select.cancel")) {
-      this.completionDismissedFor = this.input.getValue();
-      this.completionItems = [];
-    } else {
-      return false;
-    }
-    this.tui.requestRender();
-    return true;
-  }
-
-  private completionRows(): string[] {
-    this.updateCompletions();
-    const start = Math.max(0, this.completionIndex - 4);
-    return this.completionItems.slice(start, start + 5).map((command, index) => {
-      const selected = start + index === this.completionIndex;
-      return this.theme.fg(selected ? "accent" : "dim",
-        `${selected ? "→" : " "} /${command.name}  ${command.description}`);
-    });
   }
 
   private get borderless(): boolean {
@@ -1626,36 +1699,28 @@ export class BtwOverlayComponent extends Container implements Focusable {
       return;
     }
 
-    if (this.handleCompletionInput(data)) return;
+    // Up/Down belong to the editor (cursor movement and prompt history); PageUp/PageDown
+    // page the transcript unless the editor's autocomplete list is open.
+    if (!this.input.isShowingAutocomplete()) {
+      if (matchesKey(data, Key.pageUp)) {
+        this.scrollTranscript(-Math.max(1, this.transcriptViewportHeight - 1));
+        return;
+      }
 
-    if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.up)) {
-      const step = matchesKey(data, Key.pageUp) ? Math.max(1, this.transcriptViewportHeight - 1) : 1;
-      this.scrollTranscript(-step);
-      return;
-    }
-
-    if (matchesKey(data, Key.pageDown) || matchesKey(data, Key.down)) {
-      const step = matchesKey(data, Key.pageDown) ? Math.max(1, this.transcriptViewportHeight - 1) : 1;
-      this.scrollTranscript(step);
-      return;
+      if (matchesKey(data, Key.pageDown)) {
+        this.scrollTranscript(Math.max(1, this.transcriptViewportHeight - 1));
+        return;
+      }
     }
 
     this.input.handleInput(data);
   }
 
-  private inputFrameLine(dialogWidth: number): string {
-    const borderColumns = this.borderless ? 0 : 2;
-    const targetWidth = Math.max(1, dialogWidth - borderColumns);
-    // Preserve Input's focused CURSOR_MARKER so Pi can position the real
+  private renderEditorLines(innerWidth: number): string[] {
+    // Preserve the editor's focused CURSOR_MARKER so Pi can position the real
     // terminal cursor (and IME candidates) at the BTW composer. Pi's width
     // helpers treat the marker as zero-width, including inside the frame.
-    const renderedInputLine = this.input.render(targetWidth)[0] ?? "";
-    const inputLine = truncateToWidth(renderedInputLine, targetWidth, "");
-    const padding = Math.max(0, targetWidth - visibleWidth(inputLine));
-    if (this.borderless) {
-      return `${inputLine}${" ".repeat(padding)}`;
-    }
-    return `${this.theme.fg(this.frameColor, "│")}${inputLine}${" ".repeat(padding)}${this.theme.fg(this.frameColor, "│")}`;
+    return this.input.render(innerWidth).map((line) => truncateToWidth(line, innerWidth, ""));
   }
 
   private fitRenderedLine(line: string, width: number): string {
@@ -1672,11 +1737,11 @@ export class BtwOverlayComponent extends Container implements Focusable {
       this.rebuildTranscriptLines();
     }
     const transcriptLines = this.wrapTranscript(innerWidth);
+    const editorLines = this.renderEditorLines(innerWidth);
     const statusText = this.statusTextValue.trim();
     const dialogHeight = this.getDialogHeight();
-    const chromeHeight = BTW_OVERLAY_CHROME_LINES + (statusText ? 1 : 0);
-    const completionRows = this.completionRows();
-    const transcriptHeight = Math.max(1, dialogHeight - chromeHeight - completionRows.length);
+    const chromeHeight = BTW_OVERLAY_CHROME_LINES + editorLines.length + (statusText ? 1 : 0);
+    const transcriptHeight = Math.max(1, dialogHeight - chromeHeight);
     this.transcriptViewportHeight = transcriptHeight;
 
     const maxScroll = Math.max(0, transcriptLines.length - transcriptHeight);
@@ -1714,9 +1779,9 @@ export class BtwOverlayComponent extends Container implements Focusable {
       lines.push(this.frameLine("", innerWidth));
     }
 
-    lines.push(this.ruleLine(innerWidth));
-    for (const row of completionRows) lines.push(this.frameLine(row, innerWidth));
-    lines.push(this.inputFrameLine(dialogWidth));
+    for (const line of editorLines) {
+      lines.push(this.frameLine(line, innerWidth));
+    }
     if (statusText) {
       lines.push(this.frameLine(this.theme.fg("warning", statusText), innerWidth));
     }
@@ -1727,16 +1792,12 @@ export class BtwOverlayComponent extends Container implements Focusable {
   }
 
   setDraft(value: string): void {
-    // Input.setValue preserves the cursor. Paste into an empty input so a
-    // completed command leaves the cursor after its trailing space.
-    this.input.setValue("");
-    if (value) this.handleRawInput(`\x1b[200~${value}\x1b[201~`);
-    this.updateCompletions();
+    this.input.setText(value);
     this.tui.requestRender();
   }
 
   getDraft(): string {
-    return this.input.getValue();
+    return this.input.getText();
   }
 
   getTranscriptEntries(): BtwTranscript {
@@ -1797,6 +1858,7 @@ export default function (pi: ExtensionAPI) {
   let activeBtwSession: BtwSessionRuntime | null = null;
   let btwFooterComponent: FooterComponent | null = null;
   let btwFooterSession: AgentSession | null = null;
+  const btwPromptHistory: string[] = [];
   let btwLifecycleGeneration = 0;
   let btwSubmissionQueue = Promise.resolve();
   // Idle getSystemPrompt() lacks sections extensions add per turn; reuse the prompt the main model last saw.
@@ -2415,6 +2477,8 @@ export default function (pi: ExtensionAPI) {
               void toggleOverlayWidth(ctx);
             },
             (width) => getBtwFooterLine(width),
+            createBtwAutocompleteProvider(ctx.sessionManager.getCwd()),
+            btwPromptHistory,
             () => activeBtwSession?.workspace?.label ?? "local",
           );
 
@@ -2779,6 +2843,12 @@ export default function (pi: ExtensionAPI) {
     }
 
     const cmdCtx = ctx as ExtensionCommandContext;
+    if (btwPromptHistory.at(-1) !== question) {
+      btwPromptHistory.push(question);
+      if (btwPromptHistory.length > 100) {
+        btwPromptHistory.shift();
+      }
+    }
     const btwCommand = parseOverlayBtwCommand(question);
     if (btwCommand) {
       setOverlayDraft("");
