@@ -113,6 +113,7 @@ pi install /absolute/path/to/pi-btw
 - while BTW is idle, `Esc` dismisses the overlay immediately
 - `Up` in an empty composer recalls earlier BTW prompts, newest first; `Down` moves back toward the draft
 - `@` in the composer completes file paths, as in Pi's main editor
+- while the composer has focus, Pi's `app.model.cycleForward`, `app.model.cycleBackward`, and `app.thinking.cycle` keys (`Ctrl+P`, `Shift+Ctrl+P`, and `Shift+Tab` by default) cycle the BTW-only model and thinking overrides
 - BTW now opens top-centered so the main session remains visible underneath it
 
 ### `/btw:new [question]`

@@ -10,6 +10,9 @@ All notable changes to this project are documented here.
 - Inside the BTW window, `/new`, `/ask`, `/tangent`, `/clear`, `/copy`,
   `/compact`, `/inject`, `/summarize`, `/model`, and `/thinking` work as short
   forms of the `/btw:*` commands, and completion lists them first.
+- While the BTW composer has focus, Pi's model and thinking cycle keys
+  (`Ctrl+P`, `Shift+Ctrl+P`, and `Shift+Tab` by default) cycle the BTW-only
+  model and thinking overrides.
 
 ### Changed
 - When BTW inherits `max` thinking from the main thread and runs on

@@ -28,6 +28,7 @@ import {
   type ThinkingLevel as AiThinkingLevel,
   type UserMessage,
 } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/compat";
 import {
   Box,
   CombinedAutocompleteProvider,
@@ -1442,6 +1443,8 @@ export class BtwOverlayComponent extends Container implements Focusable {
   private readonly onUnfocusCallback: () => void;
   private readonly onToggleWidthCallback: () => void;
   private readonly getFooterLine: (width: number) => string | null;
+  private readonly onCycleThinkingCallback: () => void;
+  private readonly onCycleModelCallback: (direction: "forward" | "backward") => void;
   private readonly tui: TUI;
   private readonly theme: ExtensionContext["ui"]["theme"];
   private readonly markdownTheme: MarkdownTheme;
@@ -1486,6 +1489,8 @@ export class BtwOverlayComponent extends Container implements Focusable {
     getFooterLine: (width: number) => string | null = () => null,
     autocompleteProvider: AutocompleteProvider | null = createBtwAutocompleteProvider(process.cwd()),
     initialHistory: readonly string[] = [],
+    onCycleThinking: () => void = () => {},
+    onCycleModel: (direction: "forward" | "backward") => void = () => {},
     getWorkspaceLabel: () => string = () => "local",
   ) {
     super();
@@ -1505,6 +1510,8 @@ export class BtwOverlayComponent extends Container implements Focusable {
     this.onUnfocusCallback = onUnfocus;
     this.onToggleWidthCallback = onToggleWidth;
     this.getFooterLine = getFooterLine;
+    this.onCycleThinkingCallback = onCycleThinking;
+    this.onCycleModelCallback = onCycleModel;
 
     this.modeText = new Text("", 1, 0);
     this.summaryText = new Text("", 1, 0);
@@ -1535,6 +1542,10 @@ export class BtwOverlayComponent extends Container implements Focusable {
     this.input.onEscape = () => {
       this.onDismissCallback();
     };
+
+    this.input.onAction("app.thinking.cycle", () => this.onCycleThinkingCallback());
+    this.input.onAction("app.model.cycleForward", () => this.onCycleModelCallback("forward"));
+    this.input.onAction("app.model.cycleBackward", () => this.onCycleModelCallback("backward"));
 
     if (this.managesMouseReporting) {
       this.tui.terminal?.write?.("\x1b[?1000h\x1b[?1006h");
@@ -2247,6 +2258,72 @@ export default function (pi: ExtensionAPI) {
     notify(ctx, `${message} ${describeResolvedThinking(settings)}`, "info");
   }
 
+  async function cycleBtwThinkingLevel(ctx: ExtensionContext | ExtensionCommandContext): Promise<void> {
+    const commandCtx = ctx as ExtensionCommandContext;
+    const settings = await resolveBtwSettings(commandCtx);
+    const model = settings.model;
+    if (!model?.reasoning) {
+      setOverlayStatus("Selected model does not support thinking levels.", ctx);
+      return;
+    }
+
+    const levels = getSupportedThinkingLevels(model);
+    if (levels.length === 0) {
+      setOverlayStatus("Selected model does not support thinking levels.", ctx);
+      return;
+    }
+
+    const currentIndex = levels.indexOf(settings.thinkingLevel as (typeof levels)[number]);
+    const nextLevel = levels[(currentIndex + 1) % levels.length];
+    if (!nextLevel) {
+      return;
+    }
+
+    await setBtwThinkingOverride(commandCtx, nextLevel as SessionThinkingLevel);
+  }
+
+  async function cycleBtwModel(
+    ctx: ExtensionContext | ExtensionCommandContext,
+    direction: "forward" | "backward",
+  ): Promise<void> {
+    const commandCtx = ctx as ExtensionCommandContext;
+    const settings = await resolveBtwSettings(commandCtx);
+    const current = settings.model;
+    const available = ctx.modelRegistry.getAvailable();
+    const availableIds = new Set(available.map((model) => `${model.provider}\0${model.id}`));
+    const scopedModels = ctx.scopedModels ?? [];
+    const candidates: Array<{ model: SessionModel; thinkingLevel?: AiThinkingLevel }> =
+      scopedModels.length > 0
+        ? scopedModels
+            .filter((scoped) => availableIds.has(`${scoped.model.provider}\0${scoped.model.id}`))
+            .map((scoped) => ({ model: scoped.model, thinkingLevel: scoped.thinkingLevel }))
+        : available.map((model) => ({ model }));
+    if (candidates.length <= 1) {
+      setOverlayStatus(scopedModels.length > 0 ? "Only one model in scope." : "Only one model available.", ctx);
+      return;
+    }
+
+    let index = current
+      ? candidates.findIndex((candidate) => candidate.model.provider === current.provider && candidate.model.id === current.id)
+      : -1;
+    if (index === -1) {
+      index = 0;
+    }
+
+    const next =
+      direction === "forward"
+        ? candidates[(index + 1) % candidates.length]
+        : candidates[(index - 1 + candidates.length) % candidates.length];
+    if (!next) {
+      return;
+    }
+
+    await setBtwModelOverride(commandCtx, next.model);
+    if (next.thinkingLevel) {
+      await setBtwThinkingOverride(commandCtx, next.thinkingLevel as SessionThinkingLevel);
+    }
+  }
+
   async function createBtwSubSession(
     ctx: ExtensionCommandContext,
     mode: BtwThreadMode,
@@ -2482,6 +2559,12 @@ export default function (pi: ExtensionAPI) {
             (width) => getBtwFooterLine(width),
             createBtwAutocompleteProvider(ctx.sessionManager.getCwd()),
             btwPromptHistory,
+            () => {
+              void cycleBtwThinkingLevel(ctx);
+            },
+            (direction) => {
+              void cycleBtwModel(ctx, direction);
+            },
             () => activeBtwSession?.workspace?.label ?? "local",
           );
 

@@ -650,7 +650,7 @@ function createHarness(
   // Models that ctx.modelRegistry.find(provider, id) should return for /btw:model resolution.
   // Tests that exercise overrides should call harness.registerModel(...) so the resolved
   // Model.api preserves the value the test cares about (otherwise we synthesize a default).
-  const registeredModels = new Map<string, { provider: string; id: string; api: string }>();
+  const registeredModels = new Map<string, { provider: string; id: string; api: string; [key: string]: unknown }>();
   const registeredProviderConfigs = new Map<string, unknown>();
   const registeredNativeProviders = new Map<string, unknown>();
   const modelRegistryRuntime = {
@@ -790,6 +790,7 @@ function createHarness(
         if (known) return known;
         return { provider, id, api: "anthropic-messages" } as any;
       }),
+      getAvailable: vi.fn(() => [model, ...registeredModels.values()]),
       // ModelRegistry methods delegate through runtime state. Keep the receiver
       // dependency here so detached method calls fail in tests too.
       getRegisteredProviderConfig: vi.fn(function (
@@ -810,6 +811,7 @@ function createHarness(
       }),
     },
     model,
+    scopedModels: [],
     getSystemPrompt: () => "system",
     isIdle: () => idle,
   };
@@ -905,8 +907,8 @@ function createHarness(
       mainThinkingLevel = value;
     },
     /** Register a model so ctx.modelRegistry.find(provider, id) returns it (with the given api). */
-    registerModel(provider: string, id: string, api: string) {
-      registeredModels.set(`${provider}/${id}`, { provider, id, api });
+    registerModel(provider: string, id: string, api: string, extra: Record<string, unknown> = {}) {
+      registeredModels.set(`${provider}/${id}`, { provider, id, api, ...extra });
     },
     registerProviderConfig(provider: string, config: unknown) {
       registeredProviderConfigs.set(provider, config);
@@ -1548,6 +1550,60 @@ describe("btw runtime behavior", () => {
     const options = createAgentSessionMock.mock.calls[0][0];
     expect(options.model).toBe(harness.baseCtx.model);
     expect(options.thinkingLevel).toBe("high");
+  });
+
+  it("cycles the BTW-only model with app.model.cycleForward", async () => {
+    const harness = createHarness([], {
+      keybindingMatches: (_data, id) => id === "app.model.cycleForward",
+    });
+
+    await harness.runSessionStart();
+    await harness.command("btw", "");
+
+    const overlay = harness.latestOverlayComponent();
+    overlay.input.handleInput("k");
+    await flushAsyncWork();
+
+    const overrides = getCustomEntries(harness.entries, "btw-model-override");
+    expect(overrides).toHaveLength(1);
+    expect(overrides.at(-1)?.data).toMatchObject({
+      action: "set",
+      provider: "fast-provider",
+      id: "fast-model",
+      api: "custom-api",
+    });
+  });
+
+  it("cycles the BTW-only thinking level with app.thinking.cycle", async () => {
+    const harness = createHarness([], {
+      keybindingMatches: (_data, id) => id === "app.thinking.cycle",
+    });
+    harness.registerModel("reason-provider", "reason-model", "openai-responses", {
+      reasoning: true,
+      thinkingLevelMap: {
+        off: "off",
+        minimal: "low",
+        low: "low",
+        medium: "medium",
+        high: "high",
+        xhigh: "xhigh",
+        max: "max",
+      },
+    });
+
+    await harness.runSessionStart();
+    await harness.command("btw", "");
+
+    const overlay = harness.latestOverlayComponent();
+    overlay.input.onSubmit?.("/model reason-provider reason-model openai-responses");
+    await flushAsyncWork();
+
+    overlay.input.handleInput("k");
+    await flushAsyncWork();
+
+    const overrides = getCustomEntries(harness.entries, "btw-thinking-override");
+    expect(overrides).toHaveLength(1);
+    expect(overrides.at(-1)?.data).toMatchObject({ action: "set", thinkingLevel: "minimal" });
   });
 
   it("restores BTW override state from session history", async () => {
