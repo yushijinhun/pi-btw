@@ -47,7 +47,7 @@ describe("BTW IME cursor positioning", () => {
     overlay.setDraft(draft);
     const lines = overlay.render(width);
     const cursor = cursorPosition(lines);
-    const inputRow = lines.length - 2;
+    const inputRow = lines.length - 3;
     expect(cursor.row).toBe(inputRow);
     expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
     expect(visibleWidth(lines[inputRow])).toBe(width);

@@ -1305,8 +1305,8 @@ function notify(ctx: ExtensionContext | ExtensionCommandContext, message: string
   }
 }
 
-/** Fixed overlay rows outside the transcript viewport (must match render() structure). */
-const BTW_OVERLAY_CHROME_LINES = 9;
+/** Base overlay rows outside the transcript viewport (the status row is added only when non-empty). */
+const BTW_OVERLAY_CHROME_LINES = 8;
 /** Footer data for the side-thread status line; git branch and extension statuses stay empty by design. */
 const BTW_FOOTER_DATA: ReadonlyFooterDataProvider = {
   getGitBranch: () => null,
@@ -1662,8 +1662,9 @@ export class BtwOverlayComponent extends Container implements Focusable {
       this.rebuildTranscriptLines();
     }
     const transcriptLines = this.wrapTranscript(innerWidth);
+    const statusText = this.statusTextValue.trim();
     const dialogHeight = this.getDialogHeight();
-    const chromeHeight = BTW_OVERLAY_CHROME_LINES;
+    const chromeHeight = BTW_OVERLAY_CHROME_LINES + (statusText ? 1 : 0);
     const completionRows = this.completionRows();
     const transcriptHeight = Math.max(1, dialogHeight - chromeHeight - completionRows.length);
     this.transcriptViewportHeight = transcriptHeight;
@@ -1704,10 +1705,12 @@ export class BtwOverlayComponent extends Container implements Focusable {
     }
 
     lines.push(this.ruleLine(innerWidth));
-    lines.push(this.frameLine(this.getFooterLineText(innerWidth), innerWidth));
-    lines.push(this.frameLine(this.theme.fg("warning", this.statusTextValue.trim()), innerWidth));
     for (const row of completionRows) lines.push(this.frameLine(row, innerWidth));
     lines.push(this.inputFrameLine(dialogWidth));
+    if (statusText) {
+      lines.push(this.frameLine(this.theme.fg("warning", statusText), innerWidth));
+    }
+    lines.push(this.frameLine(this.getFooterLineText(innerWidth), innerWidth));
     lines.push(this.borderLine(innerWidth, "bottom"));
 
     return lines.map((line) => this.fitRenderedLine(line, width));

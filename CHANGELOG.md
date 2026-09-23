@@ -15,6 +15,8 @@ All notable changes to this project are documented here.
   `Alt+w` switches layouts.
 - The BTW status line stays empty while BTW is idle and after an answer
   completes, instead of showing "Ready" hints.
+- The status line moved below the composer and takes no space when empty. The
+  stats line sits at the bottom of the window.
 
 ## [0.9.0] - 2026-12-03
 

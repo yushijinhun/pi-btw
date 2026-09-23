@@ -3075,7 +3075,7 @@ describe("btw runtime behavior", () => {
 
     const populatedLines = overlay.render(80);
     const emptyStateLine = emptyLines.find((line: string) => line.includes("No BTW thread yet."));
-    const inputLine = populatedLines.at(-2);
+    const inputLine = populatedLines.at(-3);
     const assistantBodyLine = populatedLines.find((line: string) => line.includes("First answer"));
 
     expect(emptyLines.length).toBe(populatedLines.length);
@@ -4144,7 +4144,7 @@ describe("btw runtime behavior", () => {
 
     overlay.setDraft("x".repeat(200));
     const lines = overlay.render(79) as string[];
-    const inputLine = lines.at(-2) ?? "";
+    const inputLine = lines.at(-3) ?? "";
 
     expect(lines.every((line) => visibleWidth(line) <= 79)).toBe(true);
     expect(visibleWidth(inputLine)).toBe(79);
