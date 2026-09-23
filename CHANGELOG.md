@@ -19,10 +19,10 @@ All notable changes to this project are documented here.
   gpt-6-astra, it uses `xhigh`. An explicit `/btw:thinking max` still applies.
 - The BTW window no longer shows a key hint row or a status message when
   `Alt+w` switches layouts.
-- The BTW status line stays empty while BTW is idle and after an answer
-  completes, instead of showing "Ready" hints.
-- The status line moved below the composer and takes no space when empty. The
-  stats line sits at the bottom of the window.
+- The BTW window no longer shows a status row, and the stats line sits at the
+  bottom of the window, below the composer. Messages that BTW also sends as
+  notifications still appear; progress hints such as the second-`Esc` prompt
+  do not.
 - The BTW window frame turns grey while the window does not have focus.
 - The BTW composer is Pi's editor. `Up` in an empty composer recalls earlier
   BTW prompts, `@` completes file paths, and slash command completion also

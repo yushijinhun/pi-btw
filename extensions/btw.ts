@@ -1315,7 +1315,7 @@ function notify(ctx: ExtensionContext | ExtensionCommandContext, message: string
 /**
  * Overlay rows outside the transcript and the embedded editor: top border, mode line,
  * summary line, the rule above the transcript, the stats line, and the bottom border.
- * The editor block and an optional status row are added on top of this.
+ * The editor block is added on top of this.
  */
 const BTW_OVERLAY_CHROME_LINES = 6;
 /** Footer data for the side-thread status line; git branch and extension statuses stay empty by design. */
@@ -1752,9 +1752,8 @@ export class BtwOverlayComponent extends Container implements Focusable {
     }
     const transcriptLines = this.wrapTranscript(innerWidth);
     const editorLines = this.renderEditorLines(innerWidth);
-    const statusText = this.statusTextValue.trim();
     const dialogHeight = this.getDialogHeight();
-    const chromeHeight = BTW_OVERLAY_CHROME_LINES + editorLines.length + (statusText ? 1 : 0);
+    const chromeHeight = BTW_OVERLAY_CHROME_LINES + editorLines.length;
     const transcriptHeight = Math.max(1, dialogHeight - chromeHeight);
     this.transcriptViewportHeight = transcriptHeight;
 
@@ -1795,9 +1794,6 @@ export class BtwOverlayComponent extends Container implements Focusable {
 
     for (const line of editorLines) {
       lines.push(this.frameLine(line, innerWidth));
-    }
-    if (statusText) {
-      lines.push(this.frameLine(this.theme.fg("warning", statusText), innerWidth));
     }
     lines.push(this.frameLine(this.getFooterLineText(innerWidth), innerWidth));
     lines.push(this.borderLine(innerWidth, "bottom"));

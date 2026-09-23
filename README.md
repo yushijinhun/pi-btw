@@ -83,7 +83,7 @@ pi install /absolute/path/to/pi-btw
 - creates or reuses a real BTW sub-session instead of a one-off completion call
 - continues the current BTW thread
 - opens or refreshes the focused BTW modal shell
-- streams into the BTW modal transcript/status surface
+- streams into the BTW modal transcript
 - on RPC/SDK hosts, displays completed inline-question responses as visible session notes instead
 - composer-only `/btw` requires the TUI; pass the question inline on RPC/SDK hosts
 - persists the BTW exchange as hidden thread state
@@ -203,7 +203,7 @@ BTW is implemented as an actual pi sub-session with its own in-memory session st
 - `/btw:ask` seeds the same main-session context as `/btw` but restricts the child session's tool surface to pi's read-only tools, so the boundary is structural rather than prompt-based
 - BTW can inherit the main thread model/thinking settings or use BTW-only overrides via `/btw:model` and `/btw:thinking`
 - `/btw:summarize` uses the current effective BTW model but keeps thinking off
-- the overlay transcript/status line is driven from sub-session events, so tool activity, streaming deltas, failures, and recovery are all visible without scraping rendered output
+- the overlay transcript is driven from sub-session events, so tool activity, streaming deltas, failures, and recovery are all visible without scraping rendered output
 - child prompts preserve the main session's instructions and append an authoritative list of their own tools; inherited tool/skill instructions and historical tool calls do not grant additional capabilities
 - handoff commands (`/btw:inject` and `/btw:summarize`) read from the BTW sub-session thread rather than maintaining a separate manual transcript model, except after `/btw:compact`, where the child's rewritten messages no longer map onto the hidden thread and handoff falls back to the recorded exchanges
 
@@ -329,7 +329,7 @@ Inside the BTW modal composer, slash handling is split at the BTW/session bounda
 - `/new`, `/tangent`, `/ask`, `/clear`, `/copy`, `/compact`, `/model`, `/thinking`, `/inject`, and `/summarize` are short forms of the corresponding `/btw:*` commands inside the modal
 - any other slash-prefixed input is routed through the BTW sub-session's normal `prompt()` path
 - this means ordinary pi slash commands like `/help` are handled by the sub-session instead of being rejected by a modal-only fallback
-- if the sub-session cannot handle a slash command, BTW surfaces the real sub-session failure through the transcript/status state instead of inventing an "unsupported slash input" warning
+- if the sub-session cannot handle a slash command, BTW surfaces the real sub-session failure through the transcript and an error notification instead of inventing an "unsupported slash input" warning
 
 This keeps BTW-owned lifecycle commands explicit while giving the side conversation the same slash-command surface as the underlying sub-session.
 
