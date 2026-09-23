@@ -2861,7 +2861,7 @@ describe("btw runtime behavior", () => {
     expect(harness.widgets.some((entry) => entry.key === "btw" && typeof entry.content === "function")).toBe(false);
   });
 
-  it("defaults to the framed window width and advertises the Alt+w width toggle", async () => {
+  it("defaults to the framed window width", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("Overlay answer"));
 
@@ -2872,10 +2872,6 @@ describe("btw runtime behavior", () => {
       width: "78%",
       margin: { top: 1, left: 2, right: 2 },
     });
-
-    const overlay = harness.latestOverlayComponent();
-    overlay.refresh();
-    expect(overlay.hintsText.text).toContain("Alt+w width");
   });
 
   it("toggles the overlay between window and full-width layouts on Alt+w, preserving the draft", async () => {
@@ -2898,7 +2894,6 @@ describe("btw runtime behavior", () => {
     });
     const fullOverlay = harness.latestOverlayComponent();
     expect(fullOverlay.getDraft()).toBe("kept draft");
-    expect(fullOverlay.statusText.text).toContain("Full-width mode");
 
     // Alt+w again restores the framed window layout.
     await harness.shortcut("alt+w");
@@ -2910,7 +2905,6 @@ describe("btw runtime behavior", () => {
     });
     const windowOverlay = harness.latestOverlayComponent();
     expect(windowOverlay.getDraft()).toBe("kept draft");
-    expect(windowOverlay.statusText.text).toContain("Window mode");
   });
 
   it("keeps the box frame in window mode but drops all border glyphs in full-width mode", async () => {
@@ -3005,9 +2999,6 @@ describe("btw runtime behavior", () => {
     expect(handle?.isFocused()).toBe(true);
     expect(handle?.isHidden()).toBe(false);
     expect(overlay.focused).toBe(true);
-
-    overlay.refresh();
-    expect(overlay.hintsText.text).toContain("Super+/");
   });
 
   it("marks the overlay input focused when BTW opens so the cursor stays in the composer", async () => {
@@ -3084,7 +3075,7 @@ describe("btw runtime behavior", () => {
 
     const populatedLines = overlay.render(80);
     const emptyStateLine = emptyLines.find((line: string) => line.includes("No BTW thread yet."));
-    const inputLine = populatedLines.at(-3);
+    const inputLine = populatedLines.at(-2);
     const assistantBodyLine = populatedLines.find((line: string) => line.includes("First answer"));
 
     expect(emptyLines.length).toBe(populatedLines.length);
@@ -4153,7 +4144,7 @@ describe("btw runtime behavior", () => {
 
     overlay.setDraft("x".repeat(200));
     const lines = overlay.render(79) as string[];
-    const inputLine = lines.at(-3) ?? "";
+    const inputLine = lines.at(-2) ?? "";
 
     expect(lines.every((line) => visibleWidth(line) <= 79)).toBe(true);
     expect(visibleWidth(inputLine)).toBe(79);

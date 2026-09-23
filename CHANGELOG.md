@@ -11,6 +11,8 @@ All notable changes to this project are documented here.
 ### Changed
 - When BTW inherits `max` thinking from the main thread and runs on
   gpt-6-astra, it uses `xhigh`. An explicit `/btw:thinking max` still applies.
+- The BTW window no longer shows a key hint row or a status message when
+  `Alt+w` switches layouts.
 
 ## [0.9.0] - 2026-12-03
 

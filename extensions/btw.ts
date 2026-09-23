@@ -168,7 +168,6 @@ export function describeFocusShortcuts(shortcuts: readonly KeyId[]): string {
 }
 
 const BTW_FOCUS_SHORTCUTS: readonly KeyId[] = resolveBtwFocusShortcuts();
-const BTW_FOCUS_SHORTCUTS_LABEL = describeFocusShortcuts(BTW_FOCUS_SHORTCUTS);
 
 function matchesBtwFocusShortcut(data: string): boolean {
   return BTW_FOCUS_SHORTCUTS.some((shortcut) => matchesKey(data, shortcut));
@@ -1307,7 +1306,7 @@ function notify(ctx: ExtensionContext | ExtensionCommandContext, message: string
 }
 
 /** Fixed overlay rows outside the transcript viewport (must match render() structure). */
-const BTW_OVERLAY_CHROME_LINES = 10;
+const BTW_OVERLAY_CHROME_LINES = 9;
 /** Footer data for the side-thread status line; git branch and extension statuses stay empty by design. */
 const BTW_FOOTER_DATA: ReadonlyFooterDataProvider = {
   getGitBranch: () => null,
@@ -1345,7 +1344,6 @@ export class BtwOverlayComponent extends Container implements Focusable {
   private readonly statusText: Text;
   private readonly modeText: Text;
   private readonly summaryText: Text;
-  private readonly hintsText: Text;
   private readonly readTranscriptEntries: () => BtwTranscript;
   private readonly getStatus: () => string | null;
   private readonly getMode: () => BtwThreadMode;
@@ -1369,7 +1367,6 @@ export class BtwOverlayComponent extends Container implements Focusable {
   private modeTextValue = "";
   private summaryTextValue = "";
   private statusTextValue = "";
-  private hintsTextValue = "";
   private footerLineValue = "";
   private footerRenderWidth = -1;
   private readonly keybindings: KeybindingsManager;
@@ -1434,8 +1431,6 @@ export class BtwOverlayComponent extends Container implements Focusable {
     this.input.onEscape = () => {
       this.onDismissCallback();
     };
-
-    this.hintsText = new Text("", 1, 0);
 
     if (this.managesMouseReporting) {
       this.tui.terminal?.write?.("\x1b[?1000h\x1b[?1006h");
@@ -1713,7 +1708,6 @@ export class BtwOverlayComponent extends Container implements Focusable {
     lines.push(this.frameLine(this.theme.fg("warning", this.statusTextValue.trim()), innerWidth));
     for (const row of completionRows) lines.push(this.frameLine(row, innerWidth));
     lines.push(this.inputFrameLine(dialogWidth));
-    lines.push(this.frameLine(this.theme.fg("dim", this.hintsTextValue.trim()), innerWidth));
     lines.push(this.borderLine(innerWidth, "bottom"));
 
     return lines.map((line) => this.fitRenderedLine(line, width));
@@ -1772,8 +1766,6 @@ export class BtwOverlayComponent extends Container implements Focusable {
     const status = this.getStatus() ?? "Ready. Enter submits; Escape dismisses without clearing.";
     this.statusTextValue = status;
     this.statusText.setText(this.statusTextValue);
-    this.hintsTextValue = `↑↓ select/scroll · Tab complete · Enter · ${BTW_FOCUS_SHORTCUTS_LABEL} focus · Alt+w width · Esc`;
-    this.hintsText.setText(this.hintsTextValue);
     this.tui.requestRender();
   }
 }
@@ -1881,12 +1873,6 @@ export default function (pi: ExtensionAPI) {
       overlayRuntime?.handle?.unfocus();
       overlayRuntime?.refresh?.();
     }
-    setOverlayStatus(
-      overlayWidthMode === "full"
-        ? "Full-width mode. Shift+drag now selects only the dialog. Alt+w to restore the window."
-        : "Window mode. Alt+w switches to full-width for clean copy selection.",
-      ctx,
-    );
   }
 
   function removeBtwSessionSubscription(sessionRuntime: BtwSessionRuntime, unsubscribe: () => void): void {
