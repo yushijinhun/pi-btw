@@ -1326,24 +1326,24 @@ const BTW_FOOTER_DATA: ReadonlyFooterDataProvider = {
   onBranchChange: () => () => {},
 };
 
-/** Argument hints and completions for the BTW commands. */
-const BTW_COMMAND_COMPLETIONS: SlashCommand[] = [
-  { name: "btw:new", description: "Start a fresh BTW thread", argumentHint: "[question]" },
-  { name: "btw:ask", description: "Read-only side question", argumentHint: "[--save] <question>" },
-  { name: "btw:tangent", description: "Contextless tangent thread", argumentHint: "[--save] <question>" },
-  { name: "btw:clear", description: "Clear the BTW thread" },
+/** Short commands offered inside the BTW window. */
+const BTW_SHORT_COMMANDS: SlashCommand[] = [
+  { name: "new", description: "Start a fresh BTW thread", argumentHint: "[question]" },
+  { name: "ask", description: "Read-only side question", argumentHint: "[--save] <question>" },
+  { name: "tangent", description: "Contextless tangent thread", argumentHint: "[--save] <question>" },
+  { name: "clear", description: "Clear the BTW thread" },
   {
-    name: "btw:copy",
+    name: "copy",
     description: "Copy the last BTW answer",
     argumentHint: "[--all]",
     getArgumentCompletions: (argumentPrefix: string) =>
       "--all".startsWith(argumentPrefix.trim()) ? [{ value: "--all", label: "--all" }] : null,
   },
-  { name: "btw:compact", description: "Compact the BTW context", argumentHint: "[instructions]" },
-  { name: "btw:inject", description: "Send the thread to the main agent", argumentHint: "<instructions>" },
-  { name: "btw:summarize", description: "Summarize the thread and send it to the main agent" },
+  { name: "compact", description: "Compact the BTW context", argumentHint: "[instructions]" },
+  { name: "inject", description: "Send the thread to the main agent", argumentHint: "<instructions>" },
+  { name: "summarize", description: "Summarize the thread and send it to the main agent" },
   {
-    name: "btw:model",
+    name: "model",
     description: "Set the BTW-only model",
     argumentHint: "<provider> <model> <api> | clear",
     getArgumentCompletions: (argumentPrefix: string) => {
@@ -1354,7 +1354,7 @@ const BTW_COMMAND_COMPLETIONS: SlashCommand[] = [
     },
   },
   {
-    name: "btw:thinking",
+    name: "thinking",
     description: "Set the BTW-only thinking level",
     argumentHint: "<level> | clear",
     getArgumentCompletions: (argumentPrefix: string) => {
@@ -1366,11 +1366,14 @@ const BTW_COMMAND_COMPLETIONS: SlashCommand[] = [
   },
 ];
 
-/** Complete the commands registered with Pi, including their argument hints. */
-const BTW_AUTOCOMPLETE_COMMANDS: SlashCommand[] = BTW_COMMANDS.map((command) => ({
-  ...BTW_COMMAND_COMPLETIONS.find((completion) => completion.name === command.name),
-  ...command,
-}));
+/** Complete both the short commands and the commands registered with Pi. */
+const BTW_AUTOCOMPLETE_COMMANDS: SlashCommand[] = [
+  ...BTW_SHORT_COMMANDS,
+  ...BTW_COMMANDS.map((command) => ({
+    ...BTW_SHORT_COMMANDS.find((short) => `btw:${short.name}` === command.name),
+    ...command,
+  })),
+];
 
 /** Resolve the `fd` binary once so `@`-file completion can use it when present. */
 let fdPathCache: string | null | undefined;
@@ -2820,12 +2823,20 @@ export default function (pi: ExtensionAPI) {
   function parseOverlayBtwCommand(value: string): { name: string; args: string } | null {
     const trimmed = value.trim();
     const match = trimmed.match(/^\/(\S+)(?:\s+([\s\S]*))?$/);
-    if (!match || !BTW_COMMANDS.some((command) => command.name === match[1])) {
+    if (!match) {
+      return null;
+    }
+
+    // Inside the BTW window `/new` and `/btw:new` are the same command.
+    const name = BTW_SHORT_COMMANDS.some((command) => command.name === match[1])
+      ? `btw:${match[1]}`
+      : match[1];
+    if (!BTW_COMMANDS.some((command) => command.name === name)) {
       return null;
     }
 
     return {
-      name: match[1] === "side" ? "btw" : match[1],
+      name: name === "side" ? "btw" : name,
       args: match[2]?.trim() ?? "",
     };
   }

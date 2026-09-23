@@ -1940,6 +1940,26 @@ describe("btw runtime behavior", () => {
     expect(transcript).not.toContain("You  first question");
   });
 
+  it("in-modal short commands work without the btw: prefix", async () => {
+    const harness = createHarness();
+    promptStreamMock
+      .mockImplementationOnce(() => streamAnswer("First answer"))
+      .mockImplementationOnce(() => streamAnswer("Read-only answer"));
+
+    await harness.runSessionStart();
+    await harness.command("btw", "first question");
+
+    const overlay = harness.latestOverlayComponent();
+    overlay.input.onSubmit?.("/ask read-only follow-up");
+    await flushAsyncWork();
+
+    const resets = getCustomEntries(harness.entries, "btw-thread-reset");
+    expect(resets).toHaveLength(1);
+    expect(resets.at(-1)?.data).toMatchObject({ mode: "readonly" });
+    expect(subSessionRecords.at(-1)?.options.tools).toEqual(["read", "grep", "find", "ls"]);
+    expect(overlay["modeText"].text).toContain("read-only");
+  });
+
   it.each(["btw", "side"])("dispatches in-modal /%s through contextual BTW semantics", async (command) => {
     const harness = createHarness();
     await harness.runSessionStart();
@@ -2059,8 +2079,9 @@ describe("btw runtime behavior", () => {
 
     expect(overlay.input.isShowingAutocomplete()).toBe(true);
     const rendered = overlay.render(80).join("\n");
-    expect(rendered).toContain("btw:ask");
-    expect(rendered).toContain("btw:new");
+    expect(rendered).toContain("Start a fresh BTW thread");
+    expect(rendered).toContain("Clear the BTW thread");
+    expect(rendered).not.toContain("btw:new");
   });
 
   it("recalls submitted BTW prompts with the up arrow", async () => {

@@ -150,10 +150,10 @@ describe("BTW overlay mouse scrolling", () => {
     overlay.handleInput("/");
     await new Promise((resolve) => setTimeout(resolve, 0));
     const before = visibleText(overlay);
-    const selected = before.split("\n").find((line) => line.includes("→ btw "));
+    const selected = before.split("\n").find((line) => line.includes("→ new "));
     expect(selected).toBeDefined();
     overlay.handleMouse(mouseEvent("wheel", -3));
-    expect(visibleText(overlay).split("\n").find((line) => line.includes("→ btw "))).toBe(selected);
+    expect(visibleText(overlay).split("\n").find((line) => line.includes("→ new "))).toBe(selected);
     expect(overlay.getDraft()).toBe("/");
     expect(hiddenLines(overlay).below).toBe(3);
   });

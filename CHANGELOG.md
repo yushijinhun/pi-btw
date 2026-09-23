@@ -7,6 +7,9 @@ All notable changes to this project are documented here.
 ### Added
 - The BTW window shows a stats line from Pi's footer with the side session's
   token usage, cost, context usage, and model.
+- Inside the BTW window, `/new`, `/ask`, `/tangent`, `/clear`, `/copy`,
+  `/compact`, `/inject`, `/summarize`, `/model`, and `/thinking` work as short
+  forms of the `/btw:*` commands, and completion lists them first.
 
 ### Changed
 - When BTW inherits `max` thinking from the main thread and runs on

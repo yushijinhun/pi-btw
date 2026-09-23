@@ -34,17 +34,17 @@ describe("BTW composer completion with real Pi editor", () => {
   it("opens from typed slash, filters, navigates, and accepts without submitting", async () => {
     const { overlay, submit } = fixture();
     await typeDraft(overlay, "/");
-    expect(overlay.render(80).join("\n")).toContain("→ btw ");
+    expect(overlay.render(80).join("\n")).toContain("→ new ");
     const originalHeight = overlay.render(80).length;
     overlay.handleInput(down);
-    expect(overlay.render(80).join("\n")).toContain("→ side ");
+    expect(overlay.render(80).join("\n")).toContain("→ ask ");
     overlay.handleInput("\t");
-    expect(overlay.getDraft()).toBe("/side ");
+    expect(overlay.getDraft()).toBe("/ask ");
     expect(submit).not.toHaveBeenCalled();
     expect(overlay.render(80).length).toBe(originalHeight);
     overlay.handleInput("question");
     overlay.handleInput("\r");
-    expect(submit).toHaveBeenCalledWith("/side question");
+    expect(submit).toHaveBeenCalledWith("/ask question");
     await typeDraft(overlay, "/btw:thi");
     expect(overlay.render(80).join("\n")).toContain("→ btw:thinking");
     overlay.handleInput("\r");
@@ -85,7 +85,7 @@ describe("BTW composer completion with real Pi editor", () => {
 
   it("preserves exact-command submission and passes unknown slash input through", async () => {
     const { overlay, submit } = fixture();
-    for (const value of ["/btw", "/btw:clear", "/help", "a /btw: prefix", "/btw:model provider model", "/btw:thinking low"]) {
+    for (const value of ["/btw", "/btw:clear", "/clear", "/help", "a /btw: prefix", "/btw:model provider model", "/thinking low", "/btw:thinking low"]) {
       await typeDraft(overlay, value);
       overlay.handleInput("\r");
       expect(submit).toHaveBeenLastCalledWith(value);
