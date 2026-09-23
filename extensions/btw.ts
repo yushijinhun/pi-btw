@@ -183,6 +183,9 @@ function matchesBtwFocusShortcut(data: string): boolean {
 /** Toggles the overlay between framed "window" width and edge-to-edge "full" width. */
 const BTW_WIDTH_TOGGLE_SHORTCUT: KeyId = Key.alt("w");
 
+/** Hides the overlay while keeping its side thread alive, or brings it back. */
+const BTW_VISIBILITY_TOGGLE_SHORTCUT: KeyId = Key.ctrl("/");
+
 function matchesBtwWidthToggle(data: string): boolean {
   return matchesKey(data, BTW_WIDTH_TOGGLE_SHORTCUT);
 }
@@ -1445,6 +1448,7 @@ export class BtwOverlayComponent extends Container implements Focusable {
   private readonly getFooterLine: (width: number) => string | null;
   private readonly onCycleThinkingCallback: () => void;
   private readonly onCycleModelCallback: (direction: "forward" | "backward") => void;
+  private readonly onToggleVisibilityCallback: () => void;
   private readonly tui: TUI;
   private readonly theme: ExtensionContext["ui"]["theme"];
   private readonly markdownTheme: MarkdownTheme;
@@ -1491,6 +1495,7 @@ export class BtwOverlayComponent extends Container implements Focusable {
     initialHistory: readonly string[] = [],
     onCycleThinking: () => void = () => {},
     onCycleModel: (direction: "forward" | "backward") => void = () => {},
+    onToggleVisibility: () => void = () => {},
     getWorkspaceLabel: () => string = () => "local",
   ) {
     super();
@@ -1512,6 +1517,7 @@ export class BtwOverlayComponent extends Container implements Focusable {
     this.getFooterLine = getFooterLine;
     this.onCycleThinkingCallback = onCycleThinking;
     this.onCycleModelCallback = onCycleModel;
+    this.onToggleVisibilityCallback = onToggleVisibility;
 
     this.modeText = new Text("", 1, 0);
     this.summaryText = new Text("", 1, 0);
@@ -1697,6 +1703,11 @@ export class BtwOverlayComponent extends Container implements Focusable {
   }
 
   handleInput(data: string): void {
+    if (matchesKey(data, BTW_VISIBILITY_TOGGLE_SHORTCUT)) {
+      this.onToggleVisibilityCallback();
+      return;
+    }
+
     if (matchesBtwFocusShortcut(data)) {
       this.onUnfocusCallback();
       return;
@@ -1928,6 +1939,33 @@ export default function (pi: ExtensionAPI) {
     handle.setHidden(false);
     handle.focus();
     overlayRuntime?.refresh?.();
+  }
+
+  /**
+   * Ctrl+/ hides the window while keeping its thread alive, or brings it back.
+   * Opening with no side session creates one from the current BTW settings.
+   */
+  async function toggleOverlayVisibility(
+    ctx: ExtensionContext | ExtensionCommandContext | null | undefined,
+  ): Promise<void> {
+    const activeCtx = ctx ?? lastUiContext;
+    if (!activeCtx || !canRenderBtwOverlay(activeCtx)) {
+      return;
+    }
+    lastUiContext = activeCtx;
+
+    const handle = overlayRuntime?.handle;
+    if (handle && !handle.isHidden()) {
+      handle.unfocus();
+      handle.setHidden(true);
+      overlayRuntime?.refresh?.();
+      return;
+    }
+
+    if (!activeBtwSession) {
+      await ensureBtwSession(activeCtx as ExtensionCommandContext, pendingMode);
+    }
+    await ensureOverlay(activeCtx);
   }
 
   function getOverlayOptions(): OverlayOptions {
@@ -2653,6 +2691,11 @@ export default function (pi: ExtensionAPI) {
             },
             (direction) => {
               void cycleBtwModel(ctx, direction).catch((error) => {
+                notify(ctx, error instanceof Error ? error.message : String(error), "error");
+              });
+            },
+            () => {
+              void toggleOverlayVisibility(ctx).catch((error) => {
                 notify(ctx, error instanceof Error ? error.message : String(error), "error");
               });
             },
@@ -3529,6 +3572,13 @@ export default function (pi: ExtensionAPI) {
       },
     });
   }
+
+  pi.registerShortcut(BTW_VISIBILITY_TOGGLE_SHORTCUT, {
+    description: "Close the BTW window or bring it back, keeping its thread.",
+    handler: async (ctx) => {
+      await toggleOverlayVisibility(ctx);
+    },
+  });
 
   pi.registerShortcut(BTW_WIDTH_TOGGLE_SHORTCUT, {
     description: "Toggle the BTW overlay between window and full-width layouts.",

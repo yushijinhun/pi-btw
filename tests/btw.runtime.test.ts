@@ -3289,6 +3289,46 @@ describe("btw runtime behavior", () => {
     expect(overlay.focused).toBe(true);
   });
 
+  it("closes and reopens the BTW window with ctrl+/ without disposing its side session", async () => {
+    const harness = createHarness();
+
+    await harness.runSessionStart();
+    await harness.command("btw", "");
+
+    const overlay = harness.latestOverlayComponent();
+    const handle = harness.overlayHandles.at(-1);
+    const record = subSessionRecords[0];
+    expect(handle?.isFocused()).toBe(true);
+
+    // Kitty keyboard protocol: slash (47) with Ctrl modifier (4 + 1).
+    overlay.handleInput("\x1b[47;5u");
+    await flushAsyncWork();
+
+    expect(handle?.isHidden()).toBe(true);
+    expect(handle?.isFocused()).toBe(false);
+    expect(record.session.dispose).not.toHaveBeenCalled();
+    expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
+
+    await harness.shortcut("ctrl+/");
+    await flushAsyncWork();
+
+    expect(handle?.isHidden()).toBe(false);
+    expect(handle?.isFocused()).toBe(true);
+    expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the BTW window with ctrl+/ when no overlay exists", async () => {
+    const harness = createHarness();
+
+    await harness.runSessionStart();
+    await harness.shortcut("ctrl+/");
+    await flushAsyncWork();
+
+    expect(harness.overlays).toHaveLength(1);
+    expect(harness.overlayHandles.at(-1)?.isFocused()).toBe(true);
+    expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
+  });
+
   it("marks the overlay input focused when BTW opens so the cursor stays in the composer", async () => {
     const harness = createHarness();
 

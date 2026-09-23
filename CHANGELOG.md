@@ -13,6 +13,10 @@ All notable changes to this project are documented here.
 - While the BTW composer has focus, Pi's model and thinking cycle keys
   (`Ctrl+P`, `Shift+Ctrl+P`, and `Shift+Tab` by default) cycle the BTW-only
   model and thinking overrides.
+- `Ctrl+/` closes the BTW window and brings it back, keeping its side thread
+  and session. With no side session yet, it opens one from the current BTW
+  settings. The terminal must report `Ctrl+/` distinctly, for example through
+  the Kitty keyboard protocol.
 
 ### Changed
 - When BTW inherits `max` thinking from the main thread and runs on
