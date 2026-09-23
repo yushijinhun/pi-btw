@@ -1763,7 +1763,7 @@ export class BtwOverlayComponent extends Container implements Focusable {
       this.transcript.addChild(new Text(line, 1, 0));
     }
 
-    const status = this.getStatus() ?? "Ready. Enter submits; Escape dismisses without clearing.";
+    const status = this.getStatus() ?? "";
     this.statusTextValue = status;
     this.statusText.setText(this.statusTextValue);
     this.tui.requestRender();
@@ -3052,7 +3052,7 @@ export default function (pi: ExtensionAPI) {
         notify(ctx, "BTW note queued to save after the current turn finishes.", "info");
         setOverlayStatus("BTW note queued to save after the current turn finishes.", ctx);
       } else {
-        setOverlayStatus("Ready for a follow-up. Hidden BTW thread updated.", ctx);
+        setOverlayStatus(null, ctx);
       }
     } catch (error) {
       if (!isCurrentGeneration()) {

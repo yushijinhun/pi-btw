@@ -13,6 +13,8 @@ All notable changes to this project are documented here.
   gpt-6-astra, it uses `xhigh`. An explicit `/btw:thinking max` still applies.
 - The BTW window no longer shows a key hint row or a status message when
   `Alt+w` switches layouts.
+- The BTW status line stays empty while BTW is idle and after an answer
+  completes, instead of showing "Ready" hints.
 
 ## [0.9.0] - 2026-12-03
 

@@ -1983,7 +1983,7 @@ describe("btw runtime behavior", () => {
 
     expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
     expect(transcriptText(overlay)).toContain("Recovered answer");
-    expect(overlay.statusText.text).toContain("Ready for a follow-up. Hidden BTW thread updated.");
+    expect(overlay.statusText.text).toBe("");
   });
 
   it("subscribes to the BTW sub-session as soon as the overlay opens", async () => {
@@ -2379,7 +2379,7 @@ describe("btw runtime behavior", () => {
     await flushAsyncWork();
 
     expect(record.getIsStreaming()).toBe(false);
-    expect(overlay.statusText.text).toContain("Ready for a follow-up");
+    expect(overlay.statusText.text).toBe("");
     expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
     expect(transcriptText(overlay)).toContain("Long-running answer");
 
@@ -2458,7 +2458,7 @@ describe("btw runtime behavior", () => {
     expect(transcript).toContain("You  first question");
     expect(transcript).toContain("Assistant");
     expect(transcript).toContain("First answer");
-    expect(reopened.statusText.text).toContain("Ready for a follow-up");
+    expect(reopened.statusText.text).toBe("");
   });
 
   it("supports an in-place follow-up and preserves both turns in one thread", async () => {
@@ -2482,7 +2482,7 @@ describe("btw runtime behavior", () => {
     expect(transcript).toContain("First answer");
     expect(transcript).toContain("You  follow-up question");
     expect(transcript).toContain("Second answer");
-    expect(overlay.statusText.text).toContain("Ready for a follow-up");
+    expect(overlay.statusText.text).toBe("");
   });
 
   it("maps turn, tool, thinking, and assistant events into transcript entries", async () => {
@@ -2652,7 +2652,7 @@ describe("btw runtime behavior", () => {
       text: "Partial answer",
       streaming: false,
     });
-    expect(overlay.statusText.text).toContain("Ready for a follow-up");
+    expect(overlay.statusText.text).toBe("");
   });
 
   it("clears the modal composer after a follow-up is submitted", async () => {
@@ -3375,7 +3375,7 @@ describe("btw runtime behavior", () => {
     expect(record.session.abort).not.toHaveBeenCalled();
     expect(record.getListenerCount()).toBe(1);
     expect(overlayHandle?.isHidden()).toBe(false);
-    expect(overlay.statusText.text).toContain("Ready. Enter submits; Escape dismisses without clearing.");
+    expect(overlay.statusText.text).toBe("");
     expect(transcriptText(overlay)).toContain("No BTW thread yet. Ask a side question to start one.");
     expect(harness.notifications.at(-1)).toEqual({
       message: "No BTW thread to inject.",
@@ -4054,7 +4054,7 @@ describe("btw runtime behavior", () => {
     expect(getCustomEntries(harness.entries, "btw-thread-reset")).toHaveLength(resetCountBefore);
     expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(2);
     expect(harness.notifications.some((entry) => entry.message.includes("Unsupported slash input in BTW"))).toBe(false);
-    expect(overlay.statusText.text).toContain("Ready for a follow-up");
+    expect(overlay.statusText.text).toBe("");
     expect(transcriptText(overlay)).toContain("You  /plan do something else");
     expect(transcriptText(overlay)).toContain("Slash answer");
   });
