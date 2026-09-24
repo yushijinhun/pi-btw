@@ -141,7 +141,6 @@ describe("BTW IME cursor positioning", () => {
       expect(terminalCursor().row).toBe(terminal.rows);
     } finally {
       handle.hide();
-      overlay.dispose();
       tui.stop();
       vi.useRealTimers();
     }

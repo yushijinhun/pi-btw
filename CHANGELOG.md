@@ -37,6 +37,9 @@ All notable changes to this project are documented here.
   replaces the session only when the change cannot be applied in place.
 - `/btw:new` and `/btw:clear` reset the BTW-only model and thinking overrides,
   so the next thread uses the main thread settings.
+- BTW no longer turns on terminal mouse reporting in Pi's regular mode, so the
+  terminal keeps its own wheel scrolling and link clicks. Mouse-wheel scrolling
+  of the BTW transcript still works in Pi fullscreen mode.
 
 ## [0.9.0] - 2026-12-03
 

@@ -3223,36 +3223,29 @@ describe("btw runtime behavior", () => {
     expect(focused.at(-1)).toContain("<fg:border>└");
   });
 
-  it("does not change Pi-owned terminal mouse reporting in fullscreen mode", async () => {
-    const harness = createHarness([], { tuiMode: "fullscreen" });
+  it.each(["regular", "fullscreen"] as const)(
+    "leaves terminal mouse reporting unchanged throughout the BTW overlay lifecycle in %s mode",
+    async (tuiMode) => {
+      const harness = createHarness([], { tuiMode });
 
-    await harness.runSessionStart();
-    await harness.command("btw", "");
+      await harness.runSessionStart();
+      await harness.command("btw", "");
 
-    const overlay = harness.latestOverlayComponent();
-    overlay.input.onEscape?.();
-    await flushAsyncWork();
+      await harness.shortcut("ctrl+alt+w");
+      await harness.shortcut("ctrl+alt+w");
 
-    expect(harness.terminalWrites).toEqual([]);
-  });
+      const overlay = harness.latestOverlayComponent();
+      overlay.handleInput("\x1b[47;5u");
+      await flushAsyncWork();
+      await harness.shortcut("ctrl+/");
+      await flushAsyncWork();
 
-  it("balances BTW-owned terminal mouse reporting in regular mode", async () => {
-    const harness = createHarness([], { tuiMode: "regular" });
+      overlay.input.onEscape?.();
+      await flushAsyncWork();
 
-    await harness.runSessionStart();
-    await harness.command("btw", "");
-
-    expect(harness.terminalWrites).toEqual(["\x1b[?1000h\x1b[?1006h"]);
-
-    const overlay = harness.latestOverlayComponent();
-    overlay.input.onEscape?.();
-    await flushAsyncWork();
-
-    expect(harness.terminalWrites).toEqual([
-      "\x1b[?1000h\x1b[?1006h",
-      "\x1b[?1000l\x1b[?1006l",
-    ]);
-  });
+      expect(harness.terminalWrites).toEqual([]);
+    },
+  );
 
   it("toggles BTW overlay focus with the registered focus shortcuts without closing it", async () => {
     const harness = createHarness();

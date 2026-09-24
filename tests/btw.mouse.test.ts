@@ -207,7 +207,6 @@ it("routes real fullscreen wheel input to BTW without scrolling the main viewpor
     expect(tui.viewportTop).toBe(initialMainTop - 3);
   } finally {
     handle.hide();
-    overlay.dispose();
     tui.stop();
     vi.useRealTimers();
   }

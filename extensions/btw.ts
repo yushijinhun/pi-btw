@@ -1452,7 +1452,6 @@ export class BtwOverlayComponent extends Container implements Focusable {
   private readonly tui: TUI;
   private readonly theme: ExtensionContext["ui"]["theme"];
   private readonly markdownTheme: MarkdownTheme;
-  private readonly managesMouseReporting: boolean;
   private transcriptLines: string[] = [];
   private transcriptScrollOffset = 0;
   private transcriptViewportHeight = 8;
@@ -1502,9 +1501,6 @@ export class BtwOverlayComponent extends Container implements Focusable {
     this.tui = tui;
     this.theme = theme;
     this.markdownTheme = getMarkdownTheme();
-    // Fullscreen Pi owns mouse reporting for the entire terminal session. In
-    // regular mode BTW manages it while the overlay exists.
-    this.managesMouseReporting = tui.mode !== "fullscreen";
     this.readTranscriptEntries = readTranscriptEntries;
     this.getStatus = getStatus;
     this.getMode = getMode;
@@ -1552,10 +1548,6 @@ export class BtwOverlayComponent extends Container implements Focusable {
     this.input.onAction("app.thinking.cycle", () => this.onCycleThinkingCallback());
     this.input.onAction("app.model.cycleForward", () => this.onCycleModelCallback("forward"));
     this.input.onAction("app.model.cycleBackward", () => this.onCycleModelCallback("backward"));
-
-    if (this.managesMouseReporting) {
-      this.tui.terminal?.write?.("\x1b[?1000h\x1b[?1006h");
-    }
 
     const originalHandleInput = this.input.handleInput.bind(this.input);
     this.input.handleInput = (data: string) => {
@@ -1663,12 +1655,7 @@ export class BtwOverlayComponent extends Container implements Focusable {
     this.tui.requestRender();
   }
 
-  dispose(): void {
-    if (this.managesMouseReporting) {
-      this.tui.terminal?.write?.("\x1b[?1000l\x1b[?1006l");
-    }
-  }
-
+  // Pi owns mouse reporting; BTW only consumes wheel events when Pi delivers them.
   // Fullscreen Pi dispatches normalized mouse input before handleInput.
   // Container handlers also return the target and coordinate transform.
   override handleMouse(event: TuiMouseEvent): ReturnType<Container["handleMouse"]> {
@@ -1688,6 +1675,7 @@ export class BtwOverlayComponent extends Container implements Focusable {
     };
   }
 
+  // Raw SGR wheel input reaches handleInput on Pi versions without normalized mouse events.
   private getMouseScrollDelta(data: string): number | null {
     const match = data.match(/^\x1b\[<(\d+);\d+;\d+[Mm]$/);
     if (!match) {
