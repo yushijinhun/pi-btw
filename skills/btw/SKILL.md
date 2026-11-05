@@ -1,5 +1,6 @@
 ---
 name: btw
+disable-model-invocation: true
 description: Helps you use the /btw side-conversation workflow effectively. Use when you want to think in parallel, ask side questions without interrupting ongoing work, or inject a side thread back into the main agent.
 ---
 

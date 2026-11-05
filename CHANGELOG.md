@@ -40,6 +40,8 @@ All notable changes to this project are documented here.
 - BTW no longer turns on terminal mouse reporting in Pi's regular mode, so the
   terminal keeps its own wheel scrolling and link clicks. Mouse-wheel scrolling
   of the BTW transcript still works in Pi fullscreen mode.
+- The bundled `btw` skill is no longer advertised in system prompts. Load it
+  explicitly with `/skill:btw` for command guidance.
 
 ## [0.9.0] - 2026-12-03
 

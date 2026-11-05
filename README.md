@@ -365,9 +365,9 @@ Sometimes you want to:
 
 ## Included skill
 
-This package also ships a small `btw` skill so pi can better recognize when a side-conversation workflow is appropriate.
+This package includes an optional `btw` skill with guidance on choosing and using the side-conversation commands.
 
-It helps with discoverability and guidance, but it is not required for the extension itself to work.
+Load it explicitly with `/skill:btw`. The skill is not advertised in the system prompt, and the extension works without loading it.
 
 ## Development
 
